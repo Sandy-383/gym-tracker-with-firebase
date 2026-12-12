@@ -103,6 +103,78 @@ body {
 
 .app[hidden], .gate[hidden] { display: none; }
 
+/* ============================================================
+   NATIVE SHELL
+   Inside the Android APK this is a WebView, and a WebView's defaults are
+   what give a wrapped web page away: a grey flash rectangle on every tap,
+   text-selection handles and a copy/share menu on a long press, and the
+   whole page rubber-banding past its own edges. None of those exist in a
+   native app, so they are turned off here.
+
+   .is-native is set by script.js. It is NOT a media query on purpose:
+   `display-mode: standalone` does not match in a Capacitor WebView (the
+   app is served from localhost, so display-mode resolves to `browser`),
+   which is why the standalone block further down never fires on Android.
+   ============================================================ */
+body {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+}
+
+html.is-native, html.is-native body {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Anything a person may legitimately need to select or copy stays selectable
+   — most importantly the account id on the "waiting for access" screen, whose
+   clipboard fallback is to select the text. */
+html.is-native input,
+html.is-native textarea,
+html.is-native select,
+html.is-native code,
+html.is-native .uid-box,
+html.is-native .data-table {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* The status bar is drawn over the page on Android 15+ (targetSdk 36 opts
+   into edge-to-edge), and the ≤720px rule that adds this inset does not
+   apply at every phone width. Set it unconditionally on native. */
+html.is-native body {
+    padding-top: max(14px, env(safe-area-inset-top));
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+/* ---------------- Toast ----------------
+   Used for the press-back-again-to-exit hint. Bottom-anchored above the
+   nav bar so it never sits under the home indicator. */
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 80;
+    max-width: calc(100vw - 32px);
+    padding: 10px 16px;
+    background: var(--accent-deep);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 550;
+    border-radius: var(--radius-full);
+    box-shadow: 0 8px 24px rgba(11, 27, 51, 0.35);
+    white-space: nowrap;
+    pointer-events: none;
+    animation: toast-in 220ms ease-out both;
+}
+.toast[hidden] { display: none; }
+@keyframes toast-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px); }
+    to   { opacity: 1; transform: translateX(-50%); }
+}
+
 .app {
     max-width: 1280px;
     margin: 0 auto;

@@ -502,6 +502,32 @@
             </section>
 
             <section class="card">
+                <div class="card-head"><h3>Body &amp; goals</h3></div>
+                <form class="card-body" id="profileStatsForm" novalidate>
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="profHeight">Height (cm)</label>
+                            <input type="number" id="profHeight" inputmode="decimal" min="0" step="0.1">
+                        </div>
+                        <div class="field">
+                            <label for="profWeight">Weight (kg)</label>
+                            <input type="number" id="profWeight" inputmode="decimal" min="0" step="0.1">
+                        </div>
+                        <div class="field">
+                            <label for="profCalories">Calorie intake (kcal/day)</label>
+                            <input type="number" id="profCalories" inputmode="numeric" min="0" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="profTarget">Target weight (kg)</label>
+                            <input type="number" id="profTarget" inputmode="decimal" min="0" step="0.1">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block" style="margin-top:14px">Save</button>
+                    <p class="card-hint" id="profileStatsStatus" style="margin-top:8px"></p>
+                </form>
+            </section>
+
+            <section class="card">
                 <div class="card-body">
                     <div class="info-row">
                         <div class="exercise-main">
@@ -564,6 +590,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Transient hint, currently only used by the hardware back handler. -->
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- ==================== BOTTOM NAVIGATION (mobile) ==================== -->
     <nav class="bottom-nav" aria-label="Sections">

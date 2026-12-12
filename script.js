@@ -92,6 +92,85 @@ function isNativeAndroidApp() {
     return typeof window.androidBridge !== 'undefined';
 }
 
+// ==================== NATIVE SHELL ====================
+// Everything in here only does anything inside the Android APK. Capacitor
+// registers its plugins onto window.Capacitor.Plugins from the native side, so
+// they are reachable without a bundler or any import — which matters because
+// this project deliberately has no build step for the web app.
+
+function capPlugin(name) {
+    const cap = window.Capacitor;
+    return (cap && cap.Plugins && cap.Plugins[name]) || null;
+}
+
+let toastTimer = null;
+function showToast(message, ms) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms || 2000);
+}
+
+// Android's back button is the single loudest "this is a web page" tell: with
+// no handler, Capacitor closes the app from whatever screen you are on. Real
+// apps unwind the stack instead — dismiss what is on top, then walk back to
+// Home, and only leave from Home.
+function wireHardwareBack() {
+    const CapApp = capPlugin('App');
+    if (!CapApp || !CapApp.addListener) return;
+
+    let lastBackPress = 0;
+
+    CapApp.addListener('backButton', () => {
+        // Most-nested surface first.
+        const updateSheet = document.getElementById('updateSheet');
+        if (updateSheet && !updateSheet.hidden) { dismissAppUpdate(); return; }
+
+        const addSheet = document.getElementById('addExerciseSheet');
+        if (addSheet && !addSheet.hidden) { closeAddExerciseSheet(); return; }
+
+        const logForm = document.getElementById('logForm');
+        if (logForm && !logForm.hidden) {
+            logForm.hidden = true;
+            currentExerciseForLogging = null;
+            return;
+        }
+
+        const active = document.querySelector('.tab-content.active');
+        if (active && active.id !== 'home') { switchTab('home'); return; }
+
+        // On Home, require a deliberate second press. Losing an in-progress
+        // session to a mistimed thumb is worse than one extra tap.
+        const now = Date.now();
+        if (now - lastBackPress < 2000) {
+            if (CapApp.exitApp) CapApp.exitApp();
+            return;
+        }
+        lastBackPress = now;
+        showToast('Press back again to exit');
+    });
+}
+
+function wireNativeShell() {
+    if (!isNativeAndroidApp()) return;
+
+    // Drives the WebView-default suppressions in styles.css.
+    document.documentElement.classList.add('is-native');
+
+    // Light icons in the status bar, to sit on the navy topbar. Style only:
+    // under the edge-to-edge behaviour that targetSdk 36 opts into, the page
+    // paints behind the bar and setBackgroundColor is a no-op, so the topbar's
+    // own navy is what shows through.
+    const StatusBar = capPlugin('StatusBar');
+    if (StatusBar && StatusBar.setStyle) {
+        StatusBar.setStyle({ style: 'DARK' }).catch(() => {});
+    }
+
+    wireHardwareBack();
+}
+
 function checkForAppUpdate() {
     if (!isNativeAndroidApp() || !fb.ready) return;
 
@@ -146,6 +225,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireAuthUI();
     wireDashboardInputs();
     wireSheetUI();
+    wireNativeShell();   // no-op on the web build
     setupSetsLogUI();
     initChartDefaults();
     setTodayDate();
@@ -180,6 +260,7 @@ function handleAuthChange(user) {
 
     setText('brandSub', user.email || 'Signed in');
     setText('profileEmail', user.email || 'Signed in');
+    loadProfileStats();
 
     // Hydrate from this account's own cache first so an offline launch still shows
     // the log instead of an indefinite spinner. The snapshot reconciles it later.
@@ -491,6 +572,42 @@ function repsOf(log) {
     if (typeof log.reps === 'number') return log.reps;
     return 0;
 }
+
+// Body stats live in per-account localStorage (the database rules only allow
+// schedule/logs, so they are not synced across devices).
+const PROFILE_FIELDS = { height: 'profHeight', weight: 'profWeight', calories: 'profCalories', target: 'profTarget' };
+
+function profileKey() {
+    return currentUser ? 'gymTrackerProfile:' + currentUser.uid : null;
+}
+
+function loadProfileStats() {
+    const key = profileKey();
+    let saved = {};
+    try { saved = (key && JSON.parse(localStorage.getItem(key))) || {}; } catch (err) { saved = {}; }
+    Object.keys(PROFILE_FIELDS).forEach(k => {
+        const el = document.getElementById(PROFILE_FIELDS[k]);
+        if (el) el.value = saved[k] != null ? saved[k] : '';
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('profileStatsForm');
+    if (!form) return;
+    form.addEventListener('submit', e => {
+        e.preventDefault();
+        const key = profileKey();
+        if (!key) return;
+        const data = {};
+        Object.keys(PROFILE_FIELDS).forEach(k => {
+            const v = parseFloat(document.getElementById(PROFILE_FIELDS[k]).value);
+            if (isFinite(v) && v > 0) data[k] = v;
+        });
+        localStorage.setItem(key, JSON.stringify(data));
+        setText('profileStatsStatus', 'Saved');
+        setTimeout(() => setText('profileStatsStatus', ''), 2000);
+    });
+});
 
 function setText(id, value) {
     const el = document.getElementById(id);
