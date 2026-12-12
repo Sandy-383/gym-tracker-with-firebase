@@ -125,6 +125,9 @@ function wireHardwareBack() {
 
     CapApp.addListener('backButton', () => {
         // Most-nested surface first.
+        const calPopover = document.getElementById('calPopover');
+        if (calPopover && !calPopover.hidden) { closeCalendar(false); return; }
+
         const updateSheet = document.getElementById('updateSheet');
         if (updateSheet && !updateSheet.hidden) { dismissAppUpdate(); return; }
 
@@ -354,6 +357,7 @@ let sessionAutoSet = false;
 function renderAll() {
     // Once per sign-in, so later data snapshots never overwrite a manual edit.
     if (!sessionAutoSet) { sessionAutoSet = true; autoSetSessionNumber(); }
+    renderCalendar();   // refresh the marks if the picker is open while data syncs
     selectDay(currentDay);
     updateDashboard();
     renderGreeting();
@@ -651,6 +655,117 @@ function animateCountUp(id, target, formatter) {
 function setTodayDate() {
     const input = document.getElementById('sessionDate');
     if (input && !input.value) input.value = toDateKey(new Date());
+    updateSessionDateLabel();
+}
+
+// ==================== DATE PICKER (marks logged days) ====================
+// The native date picker can't highlight dates, so the Home date field opens
+// this month grid instead. #sessionDate stays the single source of truth.
+let calMonth = null; // Date at the 1st of the month being shown
+
+function updateSessionDateLabel() {
+    const value = document.getElementById('sessionDate').value;
+    setText('sessionDateLabel', value
+        ? parseDateKey(value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        : 'Pick a date');
+}
+
+function setSessionDate(key) {
+    const input = document.getElementById('sessionDate');
+    input.value = key;
+    updateSessionDateLabel();
+    handleSessionDateChange();
+}
+
+function loggedDaysByDate() {
+    const map = {};
+    getLogsData().forEach(log => {
+        if (!log.date) return;
+        if (!map[log.date]) map[log.date] = new Set();
+        const day = parseInt(log.day);
+        if (!isNaN(day)) map[log.date].add(day);
+    });
+    return map;
+}
+
+function renderCalendar() {
+    if (!calMonth) return;
+    const logged = loggedDaysByDate();
+    const selected = document.getElementById('sessionDate').value;
+    const today = toDateKey(new Date());
+    const year = calMonth.getFullYear();
+    const month = calMonth.getMonth();
+
+    setText('calTitle', calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }));
+
+    const lead = (new Date(year, month, 1).getDay() + 6) % 7; // Monday-first
+    const count = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<span></span>');
+    for (let d = 1; d <= count; d++) {
+        const key = toDateKey(new Date(year, month, d));
+        const days = logged[key];
+        const cls = ['cal-day'];
+        if (days) cls.push('is-logged');
+        if (key === selected) cls.push('is-selected');
+        if (key === today) cls.push('is-today');
+        const dayList = days && days.size ? [...days].sort().map(n => 'Day ' + n).join(', ') : '';
+        const label = parseDateKey(key).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })
+            + (days ? ' — logged' + (dayList ? ' (' + dayList + ')' : '') : '');
+        cells.push(`<button type="button" class="${cls.join(' ')}" data-date="${key}"
+            aria-label="${label}" title="${label}"${key === selected ? ' aria-current="date"' : ''}>${d}</button>`);
+    }
+    document.getElementById('calDays').innerHTML = cells.join('');
+}
+
+function openCalendar() {
+    const value = document.getElementById('sessionDate').value;
+    const base = value ? parseDateKey(value) : new Date();
+    calMonth = new Date(base.getFullYear(), base.getMonth(), 1);
+    renderCalendar();
+    document.getElementById('calPopover').hidden = false;
+    document.getElementById('sessionDateBtn').setAttribute('aria-expanded', 'true');
+    const sel = document.querySelector('#calDays .is-selected') || document.querySelector('#calDays .cal-day');
+    if (sel) sel.focus();
+}
+
+function closeCalendar(returnFocus) {
+    const pop = document.getElementById('calPopover');
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    document.getElementById('sessionDateBtn').setAttribute('aria-expanded', 'false');
+    if (returnFocus) document.getElementById('sessionDateBtn').focus();
+}
+
+function shiftCalendar(months) {
+    calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + months, 1);
+    renderCalendar();
+}
+
+function wireCalendar() {
+    const btn = document.getElementById('sessionDateBtn');
+    const pop = document.getElementById('calPopover');
+    if (!btn || !pop) return;
+
+    btn.addEventListener('click', () => (pop.hidden ? openCalendar() : closeCalendar(false)));
+    document.getElementById('calPrev').addEventListener('click', () => shiftCalendar(-1));
+    document.getElementById('calNext').addEventListener('click', () => shiftCalendar(1));
+    document.getElementById('calToday').addEventListener('click', () => {
+        setSessionDate(toDateKey(new Date()));
+        closeCalendar(true);
+    });
+    document.getElementById('calDays').addEventListener('click', e => {
+        const day = e.target.closest('.cal-day');
+        if (!day) return;
+        setSessionDate(day.dataset.date);
+        closeCalendar(true);
+    });
+    pop.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); closeCalendar(true); }
+    });
+    document.addEventListener('click', e => {
+        if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) closeCalendar(false);
+    });
 }
 
 // Derives a display name from the account email (e.g. "sandy.k92@x.com" -> "Sandy").
@@ -833,8 +948,7 @@ function renderHero() {
 function wireDashboardInputs() {
     // 'change' is the right event for a date input: it fires once the picker
     // commits a complete date, not on every partial keystroke.
-    const dateInput = document.getElementById('sessionDate');
-    if (dateInput) dateInput.addEventListener('change', handleSessionDateChange);
+    wireCalendar();
 
     const dayInput = document.getElementById('sessionDay');
     if (dayInput) {

@@ -303,9 +303,29 @@
                 <span class="section-hint">Choose the day &amp; date, then tap an exercise</span>
             </div>
             <div class="field-grid" style="margin-bottom:16px">
-                <div class="field">
-                    <label for="sessionDate">Date</label>
-                    <input type="date" id="sessionDate">
+                <div class="field cal-field">
+                    <label for="sessionDateBtn">Date</label>
+                    <input type="hidden" id="sessionDate">
+                    <button type="button" class="cal-trigger" id="sessionDateBtn"
+                            aria-haspopup="dialog" aria-expanded="false" aria-controls="calPopover">
+                        <span id="sessionDateLabel">—</span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>
+                    </button>
+                    <div class="cal-popover" id="calPopover" role="dialog" aria-label="Choose a date" hidden>
+                        <div class="cal-head">
+                            <button type="button" class="cal-nav" id="calPrev" aria-label="Previous month">‹</button>
+                            <span class="cal-title" id="calTitle"></span>
+                            <button type="button" class="cal-nav" id="calNext" aria-label="Next month">›</button>
+                        </div>
+                        <div class="cal-grid cal-weekdays" aria-hidden="true">
+                            <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+                        </div>
+                        <div class="cal-grid" id="calDays"></div>
+                        <div class="cal-foot">
+                            <span class="cal-legend"><span class="cal-dot"></span>Workout logged</span>
+                            <button type="button" class="cal-today" id="calToday">Today</button>
+                        </div>
+                    </div>
                 </div>
                 <div class="field">
                     <label for="sessionDay">Training day</label>
