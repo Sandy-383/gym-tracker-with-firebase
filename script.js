@@ -249,6 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function handleAuthChange(user) {
     detachData();
     currentUser = user;
+    sessionAutoSet = false;
 
     if (!user) {
         cachedData = { schedule: {}, logs: [] };
@@ -348,7 +349,11 @@ function showApp(visible) {
     // the meta tag's initial value in index.html already covers both.
 }
 
+let sessionAutoSet = false;
+
 function renderAll() {
+    // Once per sign-in, so later data snapshots never overwrite a manual edit.
+    if (!sessionAutoSet) { sessionAutoSet = true; autoSetSessionNumber(); }
     selectDay(currentDay);
     updateDashboard();
     renderGreeting();
@@ -834,7 +839,12 @@ function wireDashboardInputs() {
     const dayInput = document.getElementById('sessionDay');
     if (dayInput) {
         dayInput.value = dayInput.value || 1;
-        dayInput.addEventListener('input', () => { updateExercisesToday(); populateExerciseSelect(); });
+        dayInput.addEventListener('input', () => {
+            autoSetSessionNumber();
+            updateExercisesToday();
+            populateExerciseSelect();
+            handleSessionNumberChange();
+        });
     }
     const sessionNumberInput = document.getElementById('sessionNumber');
     if (sessionNumberInput) {
@@ -1325,9 +1335,28 @@ function deleteLoggedSession() {
 // Changing the date must re-point the open form at the new day, not just
 // relabel it. Without re-pointing, a save went to the previously selected date
 // and silently overwrote it.
+// Picks the session number for the selected day + date so it never has to be
+// typed: if that day was already logged on this date, keep working in that
+// session; otherwise it is one more than the highest session ever logged for
+// the day (1 if the day is new). The field stays editable afterwards.
+function autoSetSessionNumber() {
+    const input = document.getElementById('sessionNumber');
+    if (!input) return;
+    const day = parseInt(document.getElementById('sessionDay').value) || 1;
+    const date = document.getElementById('sessionDate').value;
+    const dayLogs = getLogsData().filter(log => parseInt(log.day) === day);
+
+    const sameDate = dayLogs.filter(log => log.date === date);
+    const maxOf = list => list.reduce((m, log) => Math.max(m, parseInt(log.sessionNumber) || 1), 0);
+
+    input.value = sameDate.length ? maxOf(sameDate) : maxOf(dayLogs) + 1;
+}
+
 function handleSessionDateChange() {
     const date = document.getElementById('sessionDate').value;
     if (!date) return;
+
+    autoSetSessionNumber();
 
     updateExercisesToday();   // refresh the logged/not-logged markers for the new day
 
