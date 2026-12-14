@@ -136,8 +136,11 @@ jobs:
       - name: Verify the APK is signed with the shared key
         run: |
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          # Same trimming as build.gradle: tolerate secrets saved with a newline.
+          storepass=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^ *//; s/ *$//')
+          alias=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n' | sed 's/^ *//; s/ *$//')
           expected=$(keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" \
-            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" \
+            -storepass "$storepass" -alias "$alias" \
             | grep -m1 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
           actual=$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk \
             | grep -m1 'SHA-256 digest' | awk '{print $NF}')

@@ -21,16 +21,19 @@ android {
     // One fixed key for every build, so a new APK installs over the old one.
     // CI decodes it from GitHub secrets (see android-debug-apk.yml). Without
     // those env vars — a local build — Android's per-machine debug key is used.
-    def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    // Trimmed: a secret pasted with a trailing newline otherwise becomes part
+    // of the alias/password ("No key with alias 'gymtracker\n' found").
+    def env = { String name -> System.getenv(name)?.trim() }
+    def keystorePath = env("ANDROID_KEYSTORE_PATH")
     def hasReleaseKey = keystorePath && file(keystorePath).exists()
 
     signingConfigs {
         if (hasReleaseKey) {
             shared {
                 storeFile file(keystorePath)
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                storePassword env("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias env("ANDROID_KEY_ALIAS")
+                keyPassword env("ANDROID_KEY_PASSWORD")
             }
         }
     }
