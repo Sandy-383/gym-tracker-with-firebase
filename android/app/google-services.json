@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "92960918604",
+    "firebase_url": "https://gym-tracker-c1754-default-rtdb.firebaseio.com",
+    "project_id": "gym-tracker-c1754",
+    "storage_bucket": "gym-tracker-c1754.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:92960918604:android:91447df0f2e38505d738e9",
+        "android_client_info": {
+          "package_name": "com.gymtracker.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "92960918604-1rohrcl303j5u0cv5f07r6llmp4q5cel.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gymtracker.app",
+            "certificate_hash": "a71d55e7b33cfa9bb54b83dc51a14f5066e4397f"
+          }
+        },
+        {
+          "client_id": "92960918604-4m8viruckqb3vhod3g5hil1ip5rblkap.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyATH2h8DO1A2x1SubhMziZ7RH801udI5o0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "92960918604-4m8viruckqb3vhod3g5hil1ip5rblkap.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

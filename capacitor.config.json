@@ -1,5 +1,11 @@
 {
   "appId": "com.gymtracker.app",
   "appName": "Gym Tracker",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
+  }
 }

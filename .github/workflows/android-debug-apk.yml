@@ -79,6 +79,18 @@ jobs:
       # Every APK must carry the same signature or Android refuses to install
       # it over the previous one. The keystore lives only in repo secrets; it is
       # written to the runner's temp dir and never into the workspace.
+      # Native Google sign-in (@capacitor-firebase/authentication) initialises
+      # Firebase from this file; without it the APK would crash or fail sign-in.
+      - name: Require google-services.json
+        run: |
+          f=android/app/google-services.json
+          if [ ! -f "$f" ]; then
+            echo "::error::$f is missing — download it from Firebase > Project settings > Your apps > Android."
+            exit 1
+          fi
+          grep -q '"package_name": *"com.gymtracker.app"' "$f" \
+            || { echo "::error::$f is not for com.gymtracker.app"; exit 1; }
+
       - name: Restore the signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -147,6 +159,16 @@ jobs:
           echo "expected $expected"
           echo "actual   $actual"
           [ -n "$expected" ] && [ "$expected" = "$actual" ]
+
+          # Google sign-in only works if Firebase knows this key's SHA-1.
+          sha1=$(keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" \
+            -storepass "$storepass" -alias "$alias" \
+            | grep -m1 'SHA1:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          if ! grep -q "\"certificate_hash\": *\"$sha1\"" android/app/google-services.json; then
+            echo "::error::The signing key's SHA-1 ($sha1) is not in google-services.json. Add it in Firebase > Project settings > Android app, then download the file again."
+            exit 1
+          fi
+          echo "SHA-1 registered in Firebase: ok"
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

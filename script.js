@@ -84,7 +84,7 @@ const BOOT_TIMEOUT_MS = 9000;
 // sideloaded Android APK has no store, so it checks a small Firebase node instead.
 // `window.androidBridge` is injected directly by Capacitor's native Android code
 // (unconditionally, with no plugin needed), so it's a reliable native-vs-web check.
-const APP_VERSION_CODE = 2; // Keep in sync with android/app/build.gradle's versionCode.
+const APP_VERSION_CODE = 3; // Keep in sync with android/app/build.gradle's versionCode.
 const UPDATE_DISMISSED_KEY = 'gymTrackerUpdateDismissed';
 let pendingUpdate = null; // { apkUrl, versionCode }
 
@@ -427,13 +427,45 @@ function busy(buttonId, isBusy, label) {
 }
 
 // ==================== GOOGLE SIGN-IN ====================
-// Web only for now. Google refuses OAuth inside an embedded WebView
-// ("disallowed_useragent"), so the APK needs a native plugin before this
-// button can work there — until then it is hidden in the Android app.
+// Google refuses OAuth inside an embedded WebView ("disallowed_useragent"), so
+// the APK uses the native account picker from @capacitor-firebase/authentication
+// (skipNativeAuth: true in capacitor.config.json) and hands the resulting ID
+// token to the same JS SDK the web build uses. One auth state, both platforms.
+function nativeGoogleSignIn(btn) {
+    const plugin = capPlugin('FirebaseAuthentication');
+    const errorId = btn.dataset.error;
+    showFieldError(errorId, '');
+    if (!plugin) return showFieldError(errorId, 'Google sign-in is not available in this version of the app.');
+
+    btn.disabled = true;
+    plugin.signInWithGoogle()
+        .then(result => {
+            const idToken = result && result.credential && result.credential.idToken;
+            if (!idToken) throw { code: 'auth/missing-id-token' };
+            return fb.auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(idToken));
+        })
+        .catch(err => {
+            const msg = String((err && (err.message || err.code)) || '');
+            // Backing out of the account picker is a choice, not an error.
+            if (/cancel/i.test(msg)) return;
+            console.warn('[google-signin]', err);
+            showFieldError(errorId, AUTH_ERRORS[err && err.code] || 'Google sign-in failed. Try again, or use your email and password.');
+        })
+        .finally(() => { btn.disabled = false; });
+}
+
+// Clears the native Google session too, so the next sign-in offers the account
+// picker instead of silently reusing the last account.
+function signOutEverywhere() {
+    const plugin = isNativeAndroidApp() && capPlugin('FirebaseAuthentication');
+    if (plugin && plugin.signOut) plugin.signOut().catch(() => {});
+    return fb.auth && fb.auth.signOut();
+}
+
 function wireGoogleSignIn() {
     const buttons = document.querySelectorAll('[data-google-signin]');
     if (isNativeAndroidApp()) {
-        document.querySelectorAll('.google-block').forEach(el => { el.hidden = true; });
+        buttons.forEach(btn => btn.addEventListener('click', () => nativeGoogleSignIn(btn)));
         return;
     }
 
@@ -516,13 +548,13 @@ function wireAuthUI() {
     });
 
     const signOutBtn = document.getElementById('signOutBtn');
-    if (signOutBtn) signOutBtn.addEventListener('click', () => fb.auth && fb.auth.signOut());
+    if (signOutBtn) signOutBtn.addEventListener('click', signOutEverywhere);
 
     const deniedSignOut = document.getElementById('deniedSignOut');
-    if (deniedSignOut) deniedSignOut.addEventListener('click', () => fb.auth && fb.auth.signOut());
+    if (deniedSignOut) deniedSignOut.addEventListener('click', signOutEverywhere);
 
     const profileSignOutBtn = document.getElementById('profileSignOutBtn');
-    if (profileSignOutBtn) profileSignOutBtn.addEventListener('click', () => fb.auth && fb.auth.signOut());
+    if (profileSignOutBtn) profileSignOutBtn.addEventListener('click', signOutEverywhere);
 
     const recheck = document.getElementById('recheckBtn');
     if (recheck) recheck.addEventListener('click', () => {
