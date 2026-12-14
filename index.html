@@ -312,6 +312,24 @@
                 </article>
             </section>
 
+            <!-- Steps: Android app only (Health Connect). Stays hidden on the web. -->
+            <section class="card steps-card" id="stepsCard" hidden>
+                <div class="card-body">
+                    <div class="steps-head">
+                        <div>
+                            <p class="stat-label">Steps today</p>
+                            <p class="stat-value" id="stepsToday">—</p>
+                        </div>
+                        <button type="button" class="btn btn-ghost" id="stepsRefreshBtn" hidden>Refresh</button>
+                    </div>
+                    <div class="steps-week" id="stepsWeek" aria-label="Steps over the last 7 days"></div>
+                    <div class="steps-connect" id="stepsConnect" hidden>
+                        <p class="card-hint" id="stepsConnectText">Read your daily steps from Health Connect.</p>
+                        <button type="button" class="btn btn-primary" id="stepsConnectBtn">Connect Health Connect</button>
+                    </div>
+                </div>
+            </section>
+
             <div class="section-header">
                 <h3>Log a session</h3>
                 <span class="section-hint">Choose the day &amp; date, then tap an exercise</span>
