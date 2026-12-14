@@ -7,8 +7,10 @@ android {
         applicationId "com.gymtracker.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Bump both together with APP_VERSION_CODE in script.js — the in-app
+        // update prompt compares that number against gymTracker/appVersion.
+        versionCode 2
+        versionName "1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +18,29 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // One fixed key for every build, so a new APK installs over the old one.
+    // CI decodes it from GitHub secrets (see android-debug-apk.yml). Without
+    // those env vars — a local build — Android's per-machine debug key is used.
+    def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    def hasReleaseKey = keystorePath && file(keystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            shared {
+                storeFile file(keystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasReleaseKey) signingConfig signingConfigs.shared
+        }
         release {
+            if (hasReleaseKey) signingConfig signingConfigs.shared
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

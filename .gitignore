@@ -8,3 +8,7 @@ android/.gradle/
 android/local.properties
 android/captures/
 android/app/release/
+
+# Signing keys never belong in this public repo
+*.jks
+*.keystore
