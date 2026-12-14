@@ -391,7 +391,9 @@ const AUTH_ERRORS = {
     'auth/operation-not-allowed': 'Email/password sign-in is not enabled for this Firebase project yet.',
     // The most common post-deploy failure: the Pages domain was never added to
     // Firebase Authentication > Settings > Authorized domains.
-    'auth/unauthorized-domain': 'This web address is not in the Firebase authorised-domains list yet.'
+    'auth/unauthorized-domain': 'This web address is not in the Firebase authorised-domains list yet.',
+    'auth/account-exists-with-different-credential': 'That email already has an account. Sign in with your password instead.',
+    'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site and try again.'
 };
 
 function authMessage(err) {
@@ -424,7 +426,49 @@ function busy(buttonId, isBusy, label) {
     if (label) btn.textContent = label;
 }
 
+// ==================== GOOGLE SIGN-IN ====================
+// Web only for now. Google refuses OAuth inside an embedded WebView
+// ("disallowed_useragent"), so the APK needs a native plugin before this
+// button can work there — until then it is hidden in the Android app.
+function wireGoogleSignIn() {
+    const buttons = document.querySelectorAll('[data-google-signin]');
+    if (isNativeAndroidApp()) {
+        document.querySelectorAll('.google-block').forEach(el => { el.hidden = true; });
+        return;
+    }
+
+    buttons.forEach(btn => btn.addEventListener('click', () => {
+        const errorId = btn.dataset.error;
+        showFieldError(errorId, '');
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+
+        btn.disabled = true;
+        fb.auth.signInWithPopup(provider)
+            .catch(err => {
+                const code = err && err.code;
+                // Closing the window is a choice, not an error.
+                if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+                // Some mobile browsers block pop-ups outright: fall back to a full-page redirect.
+                if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+                    return fb.auth.signInWithRedirect(provider);
+                }
+                showFieldError(errorId, code === 'auth/operation-not-allowed'
+                    ? 'Google sign-in is not enabled for this Firebase project yet.'
+                    : authMessage(err));
+            })
+            .finally(() => { btn.disabled = false; });
+    }));
+
+    // Surfaces an error from the redirect fallback; success arrives through onAuthStateChanged.
+    if (fb.ready) fb.auth.getRedirectResult().catch(err => {
+        showGateView('gateSignIn');
+        showFieldError('signInError', authMessage(err));
+    });
+}
+
 function wireAuthUI() {
+    wireGoogleSignIn();
     const signIn = document.getElementById('gateSignIn');
     if (signIn) signIn.addEventListener('submit', e => {
         e.preventDefault();
