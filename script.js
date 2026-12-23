@@ -293,9 +293,9 @@ async function checkLiveUpdate() {
             fetch('web-version.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})),
             fetch(LIVE_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
         ]);
-        if (!manifest || !manifest.version || !manifest.url) return;
-        if (String(manifest.native) !== String(appInfo.build)) return;   // built for a different shell
-        if (running && running.version === manifest.version) return;     // already on it
+        if (!manifest || !manifest.version || !manifest.url) return 'current';
+        if (String(manifest.native) !== String(appInfo.build)) return 'current';   // built for a different shell
+        if (running && running.version === manifest.version) return 'current';     // already on it
 
         // Downloaded on an earlier check but not switched to yet?
         const listed = await Updater.list().catch(() => ({ bundles: [] }));
@@ -309,34 +309,108 @@ async function checkLiveUpdate() {
         }
         await Updater.next({ id: bundle.id });
         console.info('[live-update] ' + manifest.version + ' ready; applies when the app is reopened');
+        return 'ready';
     } catch (err) {
         console.warn('[live-update] skipped:', err && (err.message || err));
+        return 'error';
     } finally {
         liveUpdateRunning = false;
     }
 }
 
-function checkForAppUpdate() {
-    if (!isNativeAndroidApp() || !fb.ready) return;
+// Resolves true when the update sheet is (or already was) showing. A manual
+// check from Settings ignores an earlier "Later" so the user can always get it.
+function checkForAppUpdate(opts) {
+    const manual = !!(opts && opts.manual);
+    if (!isNativeAndroidApp() || !fb.ready) return Promise.resolve(false);
     const openSheet = document.getElementById('updateSheet');
-    if (openSheet && !openSheet.hidden) return; // already showing
+    if (openSheet && !openSheet.hidden) return Promise.resolve(true); // already showing
 
     const CapApp = capPlugin('App');
     const installedBuild = CapApp && CapApp.getInfo
         ? CapApp.getInfo().then(i => parseInt(i.build, 10) || APP_VERSION_CODE).catch(() => APP_VERSION_CODE)
         : Promise.resolve(APP_VERSION_CODE);
 
-    Promise.all([fb.db.ref('gymTracker/appVersion').once('value'), installedBuild]).then(([snap, installed]) => {
+    return Promise.all([fb.db.ref('gymTracker/appVersion').once('value'), installedBuild]).then(([snap, installed]) => {
         const info = snap.val();
-        if (!info || !info.latestVersionCode || !info.apkUrl) return;
-        if (info.latestVersionCode <= installed) return;
+        if (!info || !info.latestVersionCode || !info.apkUrl) return false;
+        if (info.latestVersionCode <= installed) return false;
 
         const dismissed = Number(localStorage.getItem(UPDATE_DISMISSED_KEY) || 0);
-        if (dismissed >= info.latestVersionCode) return;
+        if (!manual && dismissed >= info.latestVersionCode) return false;
 
         pendingUpdate = { apkUrl: info.apkUrl, versionCode: info.latestVersionCode };
         openUpdateSheet(info);
-    }).catch(err => console.warn('[update-check] could not read gymTracker/appVersion', err));
+        return true;
+    }).catch(err => {
+        console.warn('[update-check] could not read gymTracker/appVersion', err);
+        if (manual) throw err;
+        return false;
+    });
+}
+
+async function manualUpdateCheck() {
+    busy('checkUpdatesBtn', true, 'Checking…');
+    try {
+        if (await checkForAppUpdate({ manual: true })) return;
+        const live = await checkLiveUpdate();
+        if (live === 'ready') {
+            uiAlert('Update downloaded', 'It will be used the next time you open the app.');
+        } else if (live === 'error' || !navigator.onLine) {
+            uiAlert("Couldn't check for updates", 'Check your connection and try again.');
+        } else {
+            showToast("You're on the latest version");
+        }
+    } catch (err) {
+        uiAlert("Couldn't check for updates", 'Check your connection and try again.');
+    } finally {
+        busy('checkUpdatesBtn', false, 'Check now');
+    }
+}
+
+// ==================== SETTINGS / ABOUT ====================
+// Left empty until there is a real support inbox; the row stays hidden.
+const SUPPORT_EMAIL = '';
+
+function wireSettings() {
+    const native = isNativeAndroidApp();
+
+    const updateRow = document.getElementById('appUpdateRow');
+    if (updateRow) updateRow.hidden = !native;
+    const checkBtn = document.getElementById('checkUpdatesBtn');
+    if (checkBtn) checkBtn.addEventListener('click', manualUpdateCheck);
+
+    const support = document.getElementById('supportLink');
+    if (support && SUPPORT_EMAIL) {
+        support.href = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent('Gym Tracker help');
+        setText('supportEmailText', SUPPORT_EMAIL);
+        support.hidden = false;
+    }
+
+    // Inside the APK, an external page has to leave the WebView for the system
+    // browser; navigating to it is what triggers Capacitor's hand-off.
+    if (native) {
+        document.querySelectorAll('a.settings-link[target="_blank"]').forEach(a => {
+            a.addEventListener('click', e => { e.preventDefault(); window.location.href = a.href; });
+        });
+    }
+
+    renderAppVersion();
+}
+
+async function renderAppVersion() {
+    const CapApp = capPlugin('App');
+    const web = await fetch('web-version.json', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const screens = web && web.version ? ' · screens ' + String(web.version).slice(0, 7) : '';
+    if (isNativeAndroidApp() && CapApp && CapApp.getInfo) {
+        try {
+            const info = await CapApp.getInfo();
+            setText('appVersionText', `${info.version} (build ${info.build})${screens}`);
+            return;
+        } catch (e) { /* fall through */ }
+    }
+    setText('appVersionText', 'Web app' + screens);
 }
 
 function openUpdateSheet(info) {
@@ -379,6 +453,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireDashboardInputs();
     wireSheetUI();
     wireNativeShell();   // no-op on the web build
+    wireSettings();
     setupSetsLogUI();
     initChartDefaults();
     setTodayDate();

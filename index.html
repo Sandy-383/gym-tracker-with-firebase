@@ -587,15 +587,33 @@
             </section>
 
             <section class="card">
-                <div class="card-body">
-                    <div class="info-row">
-                        <div class="exercise-main">
-                            <span class="exercise-badge"><svg class="icon" aria-hidden="true"><use href="#i-cloud-off"/></svg></span>
-                            <div class="exercise-copy">
-                                <span class="exercise-name">Connection</span>
-                                <span class="exercise-meta" id="profileConnectionStatus">Online</span>
-                            </div>
-                        </div>
+                <div class="card-head"><h3>Settings</h3></div>
+                <div class="settings-list" id="settingsList">
+                    <div class="settings-row" id="appUpdateRow" hidden>
+                        <span class="settings-label">App updates</span>
+                        <button type="button" class="btn btn-ghost btn-sm" id="checkUpdatesBtn">Check now</button>
+                    </div>
+                    <div class="settings-row">
+                        <span class="settings-label">Connection</span>
+                        <span class="settings-value" id="profileConnectionStatus">Online</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h3>About &amp; help</h3></div>
+                <div class="settings-list">
+                    <a class="settings-row settings-link" id="privacyLink" href="https://sandy-383.github.io/gym-tracker-with-firebase/privacy.html" target="_blank" rel="noopener">
+                        <span class="settings-label">Privacy policy</span>
+                        <svg class="icon settings-chevron" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                    </a>
+                    <a class="settings-row settings-link" id="supportLink" href="#" hidden>
+                        <span class="settings-label">Contact support</span>
+                        <span class="settings-value" id="supportEmailText"></span>
+                    </a>
+                    <div class="settings-row">
+                        <span class="settings-label">Version</span>
+                        <span class="settings-value" id="appVersionText">—</span>
                     </div>
                 </div>
             </section>
