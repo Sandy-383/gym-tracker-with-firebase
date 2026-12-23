@@ -955,6 +955,23 @@ select {
     border-radius: var(--radius);
 }
 .log-form[hidden] { display: none; }
+
+/* Legacy plans (Profile) */
+.new-plan-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#legacyPlansList { display: flex; flex-direction: column; gap: 10px; }
+.legacy-plan { background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius); }
+.legacy-plan summary { list-style: none; cursor: pointer; padding: 13px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.legacy-plan summary::-webkit-details-marker { display: none; }
+.legacy-plan summary::after { content: '›'; font-size: 20px; color: var(--ink-muted); transition: transform 0.15s ease; }
+.legacy-plan[open] summary::after { transform: rotate(90deg); }
+.legacy-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.legacy-day { display: grid; grid-template-columns: 52px 1fr; gap: 8px; font-size: 13px; }
+.legacy-day-name { font-weight: 650; color: var(--ink); }
+.legacy-day-list { color: var(--ink-2); }
+.legacy-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+/* Opened inline, directly under the tapped exercise card. */
+.exercise-list > .log-form { margin-top: -4px; border-color: var(--accent); background: var(--card-solid); }
+.exercise-card.is-open { border-color: var(--accent); background: var(--accent-wash); }
 .log-form-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .log-form h4 { font-size: 13.5px; font-weight: 650; color: var(--ink); }
 .log-form .field { margin-bottom: 12px; }
@@ -1052,6 +1069,11 @@ select {
 /* Emphasis, used sparingly: personal-best and current-streak tiles only.
    Solid navy + a soft navy-tinted shadow ring — no gradient, no glow hack. */
 .stat-accent .stat-value { color: var(--accent); }
+.stat-up .stat-value { color: var(--good); }
+.exercise-meta .vs-up { color: var(--good); font-weight: 600; }
+.exercise-meta .vs-down { color: var(--bad); font-weight: 600; }
+.exercise-meta .vs-same { color: var(--ink-muted); }
+.stat-down .stat-value { color: var(--bad); }
 .stat-accent .stat-label { color: var(--accent-mid); }
 .stat-glow { box-shadow: var(--shadow), 0 0 0 1px rgba(20, 43, 74, 0.14), 0 10px 26px rgba(20, 43, 74, 0.18); }
 .stat-glow:hover { box-shadow: var(--shadow), 0 0 0 1px rgba(20, 43, 74, 0.20), 0 14px 30px rgba(20, 43, 74, 0.24); }

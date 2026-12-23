@@ -310,6 +310,11 @@
                     <p class="stat-value" id="statStreak">—</p>
                     <p class="stat-foot" id="statStreakFoot">Consecutive weeks trained</p>
                 </article>
+                <article class="stat">
+                    <p class="stat-label">vs last session</p>
+                    <p class="stat-value" id="statVsLast">—</p>
+                    <p class="stat-foot" id="statVsLastFoot">Pick a training day</p>
+                </article>
             </section>
 
             <div class="section-header">
@@ -441,6 +446,16 @@
                     <div class="exercise-list" id="exercisesList"></div>
                 </div>
             </section>
+
+            <section class="card">
+                <div class="card-body new-plan-row">
+                    <div>
+                        <p style="font-weight:650; font-size:14px">Changing your whole plan?</p>
+                        <p class="card-hint">Your current plan is saved under Profile → Legacy plans first.</p>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="startNewPlan()">Start a new plan</button>
+                </div>
+            </section>
         </div>
 
         <!-- ==================== PROGRESS ==================== -->
@@ -559,6 +574,11 @@
                     <button type="submit" class="btn btn-primary btn-block" style="margin-top:14px">Save</button>
                     <p class="card-hint" id="profileStatsStatus" style="margin-top:8px"></p>
                 </form>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h3>Legacy plans</h3></div>
+                <div class="card-body" id="legacyPlansList"></div>
             </section>
 
             <section class="card">

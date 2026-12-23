@@ -136,8 +136,7 @@ function wireHardwareBack() {
 
         const logForm = document.getElementById('logForm');
         if (logForm && !logForm.hidden) {
-            logForm.hidden = true;
-            currentExerciseForLogging = null;
+            closeLogForm();
             return;
         }
 
@@ -366,6 +365,7 @@ function showApp(visible) {
 let sessionAutoSet = false;
 
 function renderAll() {
+    renderLegacyPlans();
     // Once per sign-in, so later data snapshots never overwrite a manual edit.
     if (!sessionAutoSet) { sessionAutoSet = true; autoSetSessionNumber(); }
     renderCalendar();   // refresh the marks if the picker is open while data syncs
@@ -661,10 +661,35 @@ function compactNumber(n) {
     return n.toLocaleString();
 }
 
-// Total reps for a log, tolerating older records that stored `reps` only.
+// ----------------- Drop sets -----------------
+// A set is typed as "10" or "6+2": 6 reps at the working weight plus 2 drop-set
+// reps after lowering it. Stored as { reps: 6, drop: 2 }; older sets have no
+// `drop`. Returns null for anything that is not one of those two shapes.
+function parseSetInput(text) {
+    const m = String(text == null ? '' : text).trim().match(/^(\d+)\s*(?:\+\s*(\d+))?$/);
+    if (!m) return null;
+    const reps = parseInt(m[1], 10);
+    const drop = m[2] ? parseInt(m[2], 10) : 0;
+    if (reps <= 0) return null;
+    return drop > 0 ? { reps, drop } : { reps };
+}
+
+function formatSet(s) {
+    return s && s.drop ? `${s.reps}+${s.drop}` : String((s && s.reps) || '');
+}
+
+function setTotal(s) {
+    return ((s && s.reps) || 0) + ((s && s.drop) || 0);
+}
+
+function dropRepsOf(log) {
+    return (Array.isArray(log.sets) ? log.sets : []).reduce((n, s) => n + ((s && s.drop) || 0), 0);
+}
+
+// Total reps for a log (drop-set reps included), tolerating older records that stored `reps` only.
 function repsOf(log) {
     if (typeof log.totalReps === 'number') return log.totalReps;
-    if (Array.isArray(log.sets) && log.sets.length) return log.sets.reduce((s, it) => s + (it.reps || 0), 0);
+    if (Array.isArray(log.sets) && log.sets.length) return log.sets.reduce((s, it) => s + setTotal(it), 0);
     if (typeof log.reps === 'number') return log.reps;
     return 0;
 }
@@ -1097,7 +1122,11 @@ function readCache() {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        return { schedule: parsed.schedule || {}, logs: Array.isArray(parsed.logs) ? parsed.logs : [] };
+        return {
+            schedule: parsed.schedule || {},
+            logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+            planHistory: Array.isArray(parsed.planHistory) ? parsed.planHistory : []
+        };
     } catch (err) {
         console.warn('Could not read local cache:', err);
         return null;
@@ -1116,19 +1145,34 @@ function writeCache() {
 
 // Firebase returns `logs` as a keyed object; older data may arrive as an array,
 // and a schedule day can come back keyed if it was ever written sparsely.
-function normalizeRemote(raw) {
-    const out = { schedule: {}, logs: [] };
-    if (!raw || typeof raw !== 'object') return out;
-
-    const schedule = raw.schedule || {};
-    Object.keys(schedule).forEach(dayKey => {
+function normalizeSchedule(schedule) {
+    const out = {};
+    Object.keys(schedule || {}).forEach(dayKey => {
         const value = schedule[dayKey];
         if (Array.isArray(value)) {
-            out.schedule[dayKey] = value.filter(Boolean);
+            out[dayKey] = value.filter(Boolean);
         } else if (value && typeof value === 'object') {
-            out.schedule[dayKey] = Object.keys(value).map(k => value[k]).filter(Boolean);
+            out[dayKey] = Object.keys(value).map(k => value[k]).filter(Boolean);
         }
     });
+    return out;
+}
+
+function normalizeRemote(raw) {
+    const out = { schedule: {}, logs: [], planHistory: [] };
+    if (!raw || typeof raw !== 'object') return out;
+
+    out.schedule = normalizeSchedule(raw.schedule);
+
+    // Legacy plans: snapshots of earlier schedules, newest first.
+    const history = raw.planHistory || {};
+    Object.keys(history).forEach(k => {
+        const p = history[k];
+        if (p && typeof p === 'object') {
+            out.planHistory.push({ id: k, name: String(p.name || 'Saved plan'), savedAt: Number(p.savedAt) || 0, schedule: normalizeSchedule(p.schedule) });
+        }
+    });
+    out.planHistory.sort((a, b) => b.savedAt - a.savedAt);
 
     const logs = raw.logs;
     if (Array.isArray(logs)) {
@@ -1218,7 +1262,12 @@ function maybeImportLegacyData(remoteRaw) {
 // rejected, so `id` (a client-side convenience) must never be written.
 function sanitizeLog(log) {
     const sets = (Array.isArray(log.sets) ? log.sets : [])
-        .map(s => ({ reps: parseInt(s && s.reps) || 0 }))
+        .map(s => {
+            const out = { reps: parseInt(s && s.reps) || 0 };
+            const drop = parseInt(s && s.drop) || 0;
+            if (drop > 0) out.drop = drop;   // only written when used: older rules reject the key
+            return out;
+        })
         .filter(s => s.reps > 0);
 
     const clean = {
@@ -1226,7 +1275,7 @@ function sanitizeLog(log) {
         date: String(log.date),
         sessionNumber: parseInt(log.sessionNumber) || 1,
         sets: sets,
-        totalReps: sets.length ? sets.reduce((s, it) => s + it.reps, 0) : repsOf(log)
+        totalReps: sets.length ? sets.reduce((s, it) => s + setTotal(it), 0) : repsOf(log)
     };
     const day = parseInt(log.day);
     if (!isNaN(day)) clean.day = day;
@@ -1234,6 +1283,133 @@ function sanitizeLog(log) {
     const weight = parseFloat(log.weight);
     if (!isNaN(weight)) clean.weight = weight;
     return clean;
+}
+
+// ==================== LEGACY PLANS ====================
+// "Start a new plan" snapshots the current schedule into planHistory before it
+// is replaced, so an old plan is never lost. Snapshots live in Firebase next to
+// schedule/logs and are listed read-only under Profile, where any of them can
+// be restored (which first snapshots the plan being replaced).
+function getPlanHistory() {
+    return cachedData.planHistory || [];
+}
+
+function planExerciseCount(schedule) {
+    return Object.keys(schedule || {}).reduce((n, k) => n + (schedule[k] || []).length, 0);
+}
+
+function archiveCurrentPlan(name) {
+    const schedule = getScheduleData();
+    if (!planExerciseCount(schedule)) return null;   // nothing worth keeping
+
+    const id = userRef ? userRef.child('planHistory').push().key : 'p' + Date.now().toString(36);
+    const entry = { name: name, savedAt: Date.now(), schedule: JSON.parse(JSON.stringify(schedule)) };
+    // Strip any client-only fields so the stored copy is plain data.
+    Object.keys(entry.schedule).forEach(k => {
+        entry.schedule[k] = entry.schedule[k].map(ex => ({ name: String(ex.name), id: ex.id }));
+    });
+
+    if (!cachedData.planHistory) cachedData.planHistory = [];
+    cachedData.planHistory.unshift(Object.assign({ id }, entry));
+    writeCache();
+    pushUpdate({ ['planHistory/' + id]: entry });
+    return id;
+}
+
+function replaceSchedule(schedule) {
+    cachedData.schedule = schedule;
+    writeCache();
+    const updates = {};
+    for (let d = 1; d <= 7; d++) {
+        const list = schedule['day' + d] || [];
+        updates['schedule/day' + d] = list.length ? list : null;
+    }
+    return pushUpdate(updates);
+}
+
+function refreshPlanViews() {
+    displayExercisesForDay(currentDay);
+    populateExerciseSelect();
+    renderWeekStrip();
+    updateExercisesToday();
+    renderLegacyPlans();
+}
+
+function startNewPlan() {
+    const count = planExerciseCount(getScheduleData());
+    if (!count) {
+        alert('Your plan is empty, so there is nothing to save yet. Add exercises to start your new plan.');
+        return;
+    }
+    const today = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    const name = prompt('Name for the plan you are leaving (it will be kept under Profile → Legacy plans):', `Plan until ${today}`);
+    if (name === null) return;   // cancelled
+
+    archiveCurrentPlan(name.trim() || `Plan until ${today}`);
+
+    if (confirm('Saved to Legacy plans.\n\nClear the plan now so you can build the new one?\n(Cancel keeps the current exercises as a starting point.)')) {
+        replaceSchedule({});
+    }
+    refreshPlanViews();
+}
+
+function restoreLegacyPlan(id) {
+    const plan = getPlanHistory().find(p => p.id === id);
+    if (!plan) return;
+    if (!confirm(`Make "${plan.name}" your current plan?\n\nYour current plan will be saved to Legacy plans first.`)) return;
+
+    const today = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    archiveCurrentPlan(`Before restoring "${plan.name}" · ${today}`);
+    replaceSchedule(JSON.parse(JSON.stringify(plan.schedule)));
+    refreshPlanViews();
+    alert(`"${plan.name}" is now your current plan.`);
+}
+
+function deleteLegacyPlan(id) {
+    const plan = getPlanHistory().find(p => p.id === id);
+    if (!plan) return;
+    if (!confirm(`Delete "${plan.name}" from Legacy plans? This cannot be undone.`)) return;
+    cachedData.planHistory = getPlanHistory().filter(p => p.id !== id);
+    writeCache();
+    pushUpdate({ ['planHistory/' + id]: null });
+    renderLegacyPlans();
+}
+
+function renderLegacyPlans() {
+    const list = document.getElementById('legacyPlansList');
+    if (!list) return;
+    const plans = getPlanHistory();
+    if (!plans.length) {
+        list.innerHTML = '<p class="card-hint">No saved plans yet. Use <strong>Start a new plan</strong> on the Plan tab to keep your current plan here before changing it.</p>';
+        return;
+    }
+    list.innerHTML = plans.map(p => {
+        const days = Object.keys(p.schedule)
+            .filter(k => (p.schedule[k] || []).length)
+            .sort((a, b) => parseInt(a.slice(3)) - parseInt(b.slice(3)));
+        const saved = p.savedAt ? new Date(p.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        const body = days.map(k => `
+            <div class="legacy-day">
+                <span class="legacy-day-name">Day ${esc(k.slice(3))}</span>
+                <span class="legacy-day-list">${p.schedule[k].map(ex => esc(ex.name)).join(' · ')}</span>
+            </div>`).join('');
+        return `
+            <details class="legacy-plan">
+                <summary>
+                    <span class="exercise-copy">
+                        <span class="exercise-name">${esc(p.name)}</span>
+                        <span class="exercise-meta">Saved ${esc(saved)} · ${days.length} day${days.length === 1 ? '' : 's'} · ${planExerciseCount(p.schedule)} exercises</span>
+                    </span>
+                </summary>
+                <div class="legacy-body">
+                    ${body}
+                    <div class="legacy-actions">
+                        <button type="button" class="btn btn-ghost btn-sm" data-plan-id="${esc(p.id)}" onclick="restoreLegacyPlan(this.dataset.planId)">Restore as current plan</button>
+                        <button type="button" class="btn btn-danger-ghost btn-sm" data-plan-id="${esc(p.id)}" onclick="deleteLegacyPlan(this.dataset.planId)">Delete</button>
+                    </div>
+                </div>
+            </details>`;
+    }).join('');
 }
 
 // ==================== TAB SWITCHING ====================
@@ -1376,6 +1552,12 @@ function updateExercisesToday() {
     const exercises = schedule[dayKey] || [];
 
     const container = document.getElementById('exercisesToday');
+    // The open form may be sitting inside the list; move it out before the
+    // list is rebuilt, and put it back under its card afterwards.
+    parkLogForm();
+
+    const sessionDelta = computeSessionDelta(sessionDay, sessionNumber);
+    renderVsLastStat(sessionDelta, sessionDay);
 
     if (!exercises || exercises.length === 0) {
         container.innerHTML = `
@@ -1383,6 +1565,7 @@ function updateExercisesToday() {
                 <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
                 No exercises planned for day ${sessionDay}. Add some in Plan.
             </p>`;
+        placeLogForm();
         renderHero();
         return;
     }
@@ -1398,6 +1581,9 @@ function updateExercisesToday() {
         );
         const completed = sessionLogs.length > 0;
         const totalReps = completed ? repsOf(sessionLogs[0]) : 0;
+        const vs = sessionDelta.perExercise[exerciseName];
+        const vsText = !vs ? '' : ` · <span class="${vs.delta > 0 ? 'vs-up' : vs.delta < 0 ? 'vs-down' : 'vs-same'}">`
+            + `${vs.delta > 0 ? '+' : vs.delta < 0 ? '−' : '±'}${Math.abs(vs.delta)} vs last</span>`;
         // The name rides in a data attribute so quotes in it can't break the handler.
         return `
             <div class="exercise-card is-clickable ${completed ? 'completed' : ''}"
@@ -1407,22 +1593,71 @@ function updateExercisesToday() {
                     <span class="exercise-badge"><svg class="icon" aria-hidden="true"><use href="#i-${completed ? 'check' : 'circle'}"/></svg></span>
                     <div class="exercise-copy">
                         <span class="exercise-name">${esc(exerciseName)}</span>
-                        <span class="exercise-meta">${completed ? totalReps + ' reps' : 'Not logged'}</span>
+                        <span class="exercise-meta">${completed ? totalReps + ' reps' + vsText : 'Not logged'}</span>
                     </div>
                 </div>
             </div>
         `;
     }).join('');
 
+    placeLogForm();
     renderHero();
 }
 
+// ----------------- Inline log form -----------------
+// There is one #logForm. It opens directly under the exercise card that was
+// tapped and goes back to its original spot (marked by a comment node) when
+// closed or before the list re-renders, so innerHTML never destroys it.
+let logFormHome = null;
+
+function parkLogForm() {
+    const form = document.getElementById('logForm');
+    if (!form) return;
+    if (!logFormHome) {
+        logFormHome = document.createComment('log form home');
+        form.parentNode.insertBefore(logFormHome, form);
+    }
+    if (form.previousSibling !== logFormHome) logFormHome.parentNode.insertBefore(form, logFormHome.nextSibling);
+}
+
+function placeLogForm() {
+    const form = document.getElementById('logForm');
+    if (!form) return;
+    document.querySelectorAll('#exercisesToday .exercise-card.is-open').forEach(c => c.classList.remove('is-open'));
+    if (form.hidden || !currentExerciseForLogging) return parkLogForm();
+
+    const card = Array.from(document.querySelectorAll('#exercisesToday .exercise-card'))
+        .find(c => c.dataset.exercise === currentExerciseForLogging.name);
+    if (!card) return parkLogForm();
+    parkLogForm(); // make sure the home marker exists before moving it away
+    card.classList.add('is-open');
+    card.after(form);
+}
+
+function closeLogForm() {
+    const form = document.getElementById('logForm');
+    if (form) form.hidden = true;
+    currentExerciseForLogging = null;
+    placeLogForm();
+}
+
 function selectExerciseForLogging(exerciseName, date, dayNumber, sessionNumber) {
+    const form = document.getElementById('logForm');
+    // Tapping the open exercise again folds it away.
+    if (form && !form.hidden && currentExerciseForLogging && currentExerciseForLogging.name === exerciseName) {
+        closeLogForm();
+        return;
+    }
+
     currentExerciseForLogging = { name: exerciseName, date: date, day: dayNumber, sessionNumber: sessionNumber };
 
-    // Show log form
-    document.getElementById('logForm').hidden = false;
+    // Show log form under the tapped exercise
+    form.hidden = false;
     setText('logFormTitle', exerciseName);
+    setText('logMessage', '');
+    placeLogForm();
+    const card = document.querySelector('#exercisesToday .exercise-card.is-open');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     // Populate session day & number inputs
     const dayInput = document.getElementById('sessionDay');
@@ -1499,9 +1734,7 @@ function deleteLogById(logId) {
     if (currentExerciseForLogging
         && currentExerciseForLogging.name === log.exercise
         && currentExerciseForLogging.date === log.date) {
-        const form = document.getElementById('logForm');
-        if (form) form.hidden = true;
-        currentExerciseForLogging = null;
+        closeLogForm();
     }
 
     // Everything derived from logs has to be recomputed, not just the list:
@@ -1574,13 +1807,19 @@ function logExercise() {
 
     // Collect sets
     const sets = [];
-    document.querySelectorAll('#setsLogContainer .set-row').forEach(row => {
+    let invalidSet = 0;
+    document.querySelectorAll('#setsLogContainer .set-row').forEach((row, i) => {
         const repsInput = row.querySelector('.set-reps');
-        const reps = parseInt(repsInput.value);
-        if (!isNaN(reps) && reps > 0) {
-            sets.push({ reps: reps });
-        }
+        if (!repsInput.value.trim()) return;
+        const parsed = parseSetInput(repsInput.value);
+        if (parsed) sets.push(parsed);
+        else if (!invalidSet) invalidSet = i + 1;
     });
+
+    if (invalidSet) {
+        alert(`Set ${invalidSet} should be a number like 10, or a drop set like 6+2.`);
+        return;
+    }
 
     if (sets.length === 0) {
         alert('Please add at least one set with valid reps');
@@ -1644,9 +1883,9 @@ function logExercise() {
     updateCharts();
 
     document.getElementById('logMessage').textContent = 'Saved. ' + (comparison || 'No next session to compare.');
-    setTimeout(() => {
-        document.getElementById('logForm').hidden = true;
-    }, 800);
+    // Fold the form away, unless another exercise was opened in the meantime.
+    const savedFor = currentExerciseForLogging;
+    setTimeout(() => { if (currentExerciseForLogging === savedFor) closeLogForm(); }, 800);
 }
 
 // ----------------- Sets UI Helpers -----------------
@@ -1675,11 +1914,12 @@ function addSetLogRow(reps) {
     label.textContent = `Set ${idx}`;
 
     const repsInput = document.createElement('input');
-    repsInput.type = 'number';
-    repsInput.min = '1';
-    // Numeric keypad on phones instead of the full keyboard.
-    repsInput.inputMode = 'numeric';
-    repsInput.placeholder = 'Reps';
+    // Text, not number: a drop set is typed as "6+2". The phone keypad
+    // ("tel") is numeric but still has a + key.
+    repsInput.type = 'text';
+    repsInput.inputMode = 'tel';
+    repsInput.autocomplete = 'off';
+    repsInput.placeholder = 'Reps, or 6+2 for a drop set';
     repsInput.className = 'set-reps';
     repsInput.value = reps || '';
     repsInput.addEventListener('input', updateTotalFromUI);
@@ -1720,7 +1960,7 @@ function renderSetsForLog(setsArray) {
         addSetLogRow();
         return;
     }
-    setsArray.forEach(s => addSetLogRow(s.reps));
+    setsArray.forEach(s => addSetLogRow(formatSet(s)));
     updateSetRowControls();
 }
 
@@ -1769,8 +2009,7 @@ function handleSessionNumberChange() {
 function computeTotalRepsFromLogRows() {
     let total = 0;
     document.querySelectorAll('#setsLogContainer .set-row .set-reps').forEach(inp => {
-        const v = parseInt(inp.value);
-        if (!isNaN(v) && v > 0) total += v;
+        total += setTotal(parseSetInput(inp.value));
     });
     return total;
 }
@@ -1806,6 +2045,62 @@ function deltaMarkup(diff, suffix, period) {
     return `<span class="${up ? 'up' : 'down'}">`
         + `<svg class="icon" aria-hidden="true"><use href="#i-${up ? 'up' : 'down'}"/></svg>`
         + `${up ? '+' : '−'}${compactNumber(Math.abs(diff))}${suffix}</span> vs ${period}`;
+}
+
+// ----------------- vs last session -----------------
+// Compares the selected session (training day + session no.) with the last time
+// each exercise was done on that same training day — however long ago that was.
+// Only exercises logged in both count, so skipping one never reads as a drop.
+function computeSessionDelta(day, sessionNumber) {
+    const dayLogs = getLogsData().filter(l => parseInt(l.day) === day);
+    const sessionOf = l => parseInt(l.sessionNumber) || 1;
+    const current = dayLogs.filter(l => sessionOf(l) === sessionNumber);
+
+    const perExercise = {};
+    let total = 0;
+    let compared = 0;
+    current.forEach(log => {
+        const prev = dayLogs
+            .filter(l => l.exercise === log.exercise && sessionOf(l) < sessionNumber)
+            .sort((a, b) => sessionOf(b) - sessionOf(a) || (b.date > a.date ? 1 : -1))[0];
+        if (!prev) return;
+        const delta = repsOf(log) - repsOf(prev);
+        perExercise[log.exercise] = { delta, prevDate: prev.date, prevSession: sessionOf(prev) };
+        total += delta;
+        compared++;
+    });
+
+    // For the empty state: when this training day was last trained.
+    const earlier = dayLogs.filter(l => sessionOf(l) < sessionNumber);
+    const lastSession = earlier.length ? Math.max(...earlier.map(sessionOf)) : null;
+    const lastLogs = earlier.filter(l => sessionOf(l) === lastSession);
+    const last = lastLogs.length
+        ? { session: lastSession, date: lastLogs.map(l => l.date).sort().pop(), reps: lastLogs.reduce((s, l) => s + repsOf(l), 0) }
+        : null;
+
+    return { perExercise, total, compared, logged: current.length, last };
+}
+
+function renderVsLastStat(d, day) {
+    const el = document.getElementById('statVsLast');
+    if (!el) return;
+    const card = el.closest('.stat');
+    card.classList.remove('stat-up', 'stat-down');
+
+    if (d.compared) {
+        const sign = d.total > 0 ? '+' : d.total < 0 ? '−' : '';
+        el.innerHTML = `${sign}${Math.abs(d.total)}<span class="unit">reps</span>`;
+        if (d.total > 0) card.classList.add('stat-up');
+        if (d.total < 0) card.classList.add('stat-down');
+        setText('statVsLastFoot', `Day ${day} · ${d.compared} exercise${d.compared === 1 ? '' : 's'} compared`);
+        return;
+    }
+    el.textContent = '—';
+    if (d.last) {
+        setText('statVsLastFoot', `Day ${day} last time: ${d.last.reps} reps (${formatDate(d.last.date)})`);
+    } else {
+        setText('statVsLastFoot', d.logged ? `First time logging day ${day}` : `No earlier day ${day} session`);
+    }
 }
 
 // Consecutive Monday-based weeks with at least one logged session, counted
@@ -2047,18 +2342,33 @@ function updateCharts() {
         const num = log.sessionNumber && log.sessionNumber > 1 ? ` #${log.sessionNumber}` : '';
         return `${formatDate(log.date)}${num}`;
     });
-    const repsData = exerciseLogs.map(repsOf);
+    const dropData = exerciseLogs.map(dropRepsOf);
+    const mainData = exerciseLogs.map((log, i) => repsOf(log) - dropData[i]);
+    const hasDrops = dropData.some(n => n > 0);
     const weightData = exerciseLogs.map(log => (typeof log.weight === 'number' ? log.weight : null));
 
     destroyCharts();
 
+    // Stacked bars: working-weight reps, with drop-set reps on top in a lighter shade.
+    const mainColor = cssVar('--series-1', '#142B4A');
+    const dropColor = cssVar('--series-2', '#4A7FB5');
+    const repsOptions = lineChartOptions('Reps', true);
+    repsOptions.scales.x.stacked = true;
+    repsOptions.scales.y.stacked = true;
+    repsOptions.plugins.legend = { display: hasDrops, position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, color: cssVar('--ink-muted', '#53657D'), font: { size: 11 } } };
+    repsOptions.plugins.tooltip.displayColors = hasDrops;
+    repsOptions.plugins.tooltip.callbacks = {
+        label: ctx => `${ctx.dataset.label}: ${ctx.raw}`,
+        footer: items => hasDrops ? `Total: ${items.reduce((s, it) => s + (it.raw || 0), 0)} reps` : ''
+    };
+    const bar = color => ({ backgroundColor: color, borderRadius: 4, borderSkipped: false, maxBarThickness: 28, categoryPercentage: 0.7 });
+    const repsDatasets = [Object.assign({ label: hasDrops ? 'Working weight' : 'Total reps', data: mainData }, bar(mainColor))];
+    if (hasDrops) repsDatasets.push(Object.assign({ label: 'Drop set', data: dropData }, bar(withAlpha(dropColor, 0.75))));
+
     repsChart = new Chart(document.getElementById('repsChart').getContext('2d'), {
-        type: 'line',
-        data: {
-            labels: labels,
-            datasets: [Object.assign({ label: 'Total reps', data: repsData }, seriesStyle(cssVar('--series-1', '#142B4A')))]
-        },
-        options: lineChartOptions('Total reps', true)
+        type: 'bar',
+        data: { labels: labels, datasets: repsDatasets },
+        options: repsOptions
     });
 
     weightChart = new Chart(document.getElementById('weightChart').getContext('2d'), {
@@ -2084,7 +2394,7 @@ function renderHistoryTable() {
     }
 
     body.innerHTML = rows.map(log => {
-        const sets = (Array.isArray(log.sets) ? log.sets : []).map(s => s.reps).join(' / ') || '—';
+        const sets = (Array.isArray(log.sets) ? log.sets : []).map(formatSet).join(' / ') || '—';
         const weight = typeof log.weight === 'number' ? `${log.weight} kg` : '—';
         // The id rides in a data attribute rather than the handler string so a
         // key can never break the markup, same reason the exercise cards do it.

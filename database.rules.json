@@ -26,6 +26,14 @@
             }
           },
 
+          "planHistory": {
+            "$planId": {
+              ".validate": "newData.hasChildren(['name', 'savedAt'])",
+              "name":    { ".validate": "newData.isString() && newData.val().length <= 120" },
+              "savedAt": { ".validate": "newData.isNumber()" }
+            }
+          },
+
           "logs": {
             "$logId": {
               ".validate": "newData.hasChildren(['exercise', 'date'])",
@@ -39,6 +47,7 @@
               "sets": {
                 "$i": {
                   "reps": { ".validate": "newData.isNumber()" },
+                  "drop": { ".validate": "newData.isNumber() && newData.val() > 0" },
                   "$other": { ".validate": false }
                 }
               },
