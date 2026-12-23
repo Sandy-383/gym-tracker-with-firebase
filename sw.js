@@ -18,8 +18,8 @@
  * always reach the network — caching it would serve stale sessions and data.
  */
 
-// Bumped to v5: the shell gained vendor/, so the old caches must be discarded.
-const VERSION = 'v5';
+// Bumped to v6: new app icon, so the cached icons must be replaced.
+const VERSION = 'v6';
 const APP_CACHE = 'gym-app-' + VERSION;
 const VENDOR_CACHE = 'gym-vendor-' + VERSION;
 const NETWORK_TIMEOUT_MS = 3500;
@@ -35,6 +35,7 @@ const APP_SHELL = [
     'icons/icon-192.png',
     'icons/icon-512.png',
     'icons/icon-180.png',
+    'icons/icon-32.png',
     'assets/bg.jpg',
     // Third-party libraries, vendored. Precached with the shell so a first
     // launch needs nothing from any CDN.
