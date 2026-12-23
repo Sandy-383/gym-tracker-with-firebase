@@ -27,6 +27,10 @@
             }
           },
 
+          "dayNames": {
+            "$day": { ".validate": "$day.matches(/^day[1-7]$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 24" }
+          },
+
           "settings": {
             "units": { ".validate": "newData.val() === 'kg' || newData.val() === 'lb'" },
             "$other": { ".validate": false }

@@ -591,7 +591,7 @@ button.greeting-avatar:focus-visible { outline: 2px solid var(--accent); outline
     color: rgba(255, 255, 255, 0.80);
     margin-bottom: 8px;
 }
-.hero-title { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; color: #fff; }
+.hero-title { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; color: #fff; overflow-wrap: anywhere; }
 .hero-meta { font-size: 13.5px; color: rgba(255, 255, 255, 0.85); margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hero-meta .dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.7; }
 .hero-progress-track {
@@ -906,6 +906,8 @@ select {
 }
 .icon-btn:hover { background: var(--bad-wash); border-color: var(--bad-wash); color: var(--bad); }
 
+/* Non-destructive icon buttons (move, rename) get a neutral hover, not red. */
+.icon-btn-plain:hover { background: rgb(var(--tint) / 0.08); border-color: transparent; color: var(--ink); }
 .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .icon-btn:disabled:hover { background: transparent; border-color: transparent; color: var(--ink-muted); }
 
@@ -1013,6 +1015,36 @@ select {
     font-weight: 700;
     flex: none;
 }
+
+/* Plan rows: tap the name to rename it; arrows move it up or down. */
+.plan-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.plan-title h3 { min-width: 0; overflow-wrap: anywhere; }
+.plan-row { padding-top: 8px; padding-bottom: 8px; }
+.plan-row .exercise-main { flex: 1; }
+.plan-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 36px;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    padding: 4px 6px;
+    margin-left: -6px;
+    cursor: pointer;
+}
+.plan-name-text { overflow-wrap: anywhere; }
+.plan-name .icon { width: 14px; height: 14px; flex: none; color: var(--ink-muted); }
+.plan-name:hover { background: rgb(var(--tint) / 0.06); }
+.plan-name:hover .icon { color: var(--ink); }
+.plan-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plan-row-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 
 /* ---------------- Log form ---------------- */
 .log-form {

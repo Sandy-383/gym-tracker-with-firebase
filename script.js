@@ -139,6 +139,7 @@ function uiDialog(opts) {
         input.placeholder = o.input.placeholder || '';
         input.type = o.input.type || 'text';
         input.autocomplete = o.input.autocomplete || 'off';
+        if (o.input.maxLength) input.maxLength = o.input.maxLength; else input.removeAttribute('maxlength');
     }
 
     root.hidden = false;
@@ -1563,7 +1564,7 @@ function renderWeekStrip() {
         const hasPlan = exercises.length > 0;
         return `
             <button type="button" class="week-strip-day ${hasPlan ? 'has-plan' : ''} ${day === currentSessionDay ? 'is-today' : ''}"
-                    onclick="jumpToDay(${day})" aria-label="Day ${day}, ${exercises.length} exercise${exercises.length === 1 ? '' : 's'} planned">
+                    onclick="jumpToDay(${day})" title="${esc(dayLabel(day))}" aria-label="${esc(dayLabel(day))}, ${exercises.length} exercise${exercises.length === 1 ? '' : 's'} planned">
                 <span class="week-strip-label">D${day}</span>
                 <span class="week-strip-dot"></span>
                 <span class="week-strip-count">${exercises.length || '—'}</span>
@@ -1611,7 +1612,7 @@ function renderHero() {
     heroCard.style.setProperty('--hero-photo', `url('${imageForMuscleGroup(group)}')`);
     const groupLabel = group !== 'rest' ? group.charAt(0).toUpperCase() + group.slice(1) + ' · ' : '';
 
-    setText('heroTitle', `Day ${sessionDay}`);
+    setText('heroTitle', dayLabel(sessionDay));
     const ctaBtn = document.getElementById('heroCtaBtn');
 
     if (total === 0) {
@@ -1702,7 +1703,8 @@ function readCache() {
             schedule: parsed.schedule || {},
             logs: Array.isArray(parsed.logs) ? parsed.logs : [],
             planHistory: Array.isArray(parsed.planHistory) ? parsed.planHistory : [],
-            settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}
+            settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+            dayNames: cleanDayNames(parsed.dayNames)
         };
     } catch (err) {
         console.warn('Could not read local cache:', err);
@@ -1736,20 +1738,21 @@ function normalizeSchedule(schedule) {
 }
 
 function normalizeRemote(raw) {
-    const out = { schedule: {}, logs: [], planHistory: [], settings: {} };
+    const out = { schedule: {}, logs: [], planHistory: [], settings: {}, dayNames: {} };
     if (!raw || typeof raw !== 'object') return out;
 
     const st = raw.settings || {};
     if (st.units === 'lb' || st.units === 'kg') out.settings.units = st.units;
 
     out.schedule = normalizeSchedule(raw.schedule);
+    out.dayNames = cleanDayNames(raw.dayNames);
 
     // Legacy plans: snapshots of earlier schedules, newest first.
     const history = raw.planHistory || {};
     Object.keys(history).forEach(k => {
         const p = history[k];
         if (p && typeof p === 'object') {
-            out.planHistory.push({ id: k, name: String(p.name || 'Saved plan'), savedAt: Number(p.savedAt) || 0, schedule: normalizeSchedule(p.schedule) });
+            out.planHistory.push({ id: k, name: String(p.name || 'Saved plan'), savedAt: Number(p.savedAt) || 0, schedule: normalizeSchedule(p.schedule), dayNames: cleanDayNames(p.dayNames) });
         }
     });
     out.planHistory.sort((a, b) => b.savedAt - a.savedAt);
@@ -2015,6 +2018,7 @@ function wireLibrary() {
 const STARTER_PLANS = [
     {
         id: 'ppl', name: 'Push / Pull / Legs', meta: '3 days · chest & shoulders, back, legs',
+        dayNames: ['Push', 'Pull', 'Legs'],
         days: [
             ['Bench press', 'Overhead press', 'Incline dumbbell press', 'Lateral raise', 'Triceps pushdown'],
             ['Deadlift', 'Lat pulldown', 'Barbell row', 'Face pull', 'Biceps curl'],
@@ -2023,6 +2027,7 @@ const STARTER_PLANS = [
     },
     {
         id: 'ul', name: 'Upper / Lower', meta: '4 days · upper and lower body, twice a week',
+        dayNames: ['Upper', 'Lower', 'Upper', 'Lower'],
         days: [
             ['Bench press', 'Barbell row', 'Overhead press', 'Lat pulldown', 'Biceps curl', 'Triceps pushdown'],
             ['Squat', 'Romanian deadlift', 'Leg press', 'Leg curl', 'Calf raise'],
@@ -2032,6 +2037,7 @@ const STARTER_PLANS = [
     },
     {
         id: 'fb', name: 'Full body', meta: '3 days · every muscle group each session',
+        dayNames: ['Full body A', 'Full body B', 'Full body C'],
         days: [
             ['Squat', 'Bench press', 'Barbell row', 'Hanging leg raise'],
             ['Deadlift', 'Overhead press', 'Lat pulldown', 'Walking lunge'],
@@ -2093,8 +2099,10 @@ function applyStarterPlan(templateId) {
     plan.days.forEach((names, i) => {
         schedule['day' + (i + 1)] = names.map((name, j) => ({ name, id: base + i * 100 + j }));
     });
+    const names = {};
+    (plan.dayNames || []).forEach((n, i) => { names['day' + (i + 1)] = n; });
     closeOnboarding();
-    replaceSchedule(schedule);
+    replaceSchedule(schedule, names);
     refreshPlanViews();
     selectDay(1);
     switchTab('planner');
@@ -2140,6 +2148,8 @@ function archiveCurrentPlan(name) {
     Object.keys(entry.schedule).forEach(k => {
         entry.schedule[k] = entry.schedule[k].map(ex => ({ name: String(ex.name), id: ex.id }));
     });
+    const names = cleanDayNames(cachedData.dayNames);
+    if (Object.keys(names).length) entry.dayNames = names;
 
     if (!cachedData.planHistory) cachedData.planHistory = [];
     cachedData.planHistory.unshift(Object.assign({ id }, entry));
@@ -2148,18 +2158,23 @@ function archiveCurrentPlan(name) {
     return id;
 }
 
-function replaceSchedule(schedule) {
+// `dayNames` is optional: pass an object (even {}) to replace the names too.
+function replaceSchedule(schedule, dayNames) {
     cachedData.schedule = schedule;
+    const names = dayNames === undefined ? null : cleanDayNames(dayNames);
+    if (names) cachedData.dayNames = names;
     writeCache();
     const updates = {};
     for (let d = 1; d <= 7; d++) {
         const list = schedule['day' + d] || [];
         updates['schedule/day' + d] = list.length ? list : null;
+        if (names) updates['dayNames/day' + d] = names['day' + d] || null;
     }
     return pushUpdate(updates);
 }
 
 function refreshPlanViews() {
+    renderDayLabels();
     displayExercisesForDay(currentDay);
     populateExerciseSelect();
     renderWeekStrip();
@@ -2190,7 +2205,7 @@ async function startNewPlan() {
         okLabel: 'Clear the plan',
         cancelLabel: 'Keep exercises'
     });
-    if (clear) replaceSchedule({});
+    if (clear) replaceSchedule({}, {});
     refreshPlanViews();
     showToast('Plan saved to Legacy plans');
 }
@@ -2207,7 +2222,7 @@ async function restoreLegacyPlan(id) {
 
     const today = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     archiveCurrentPlan(`Before restoring "${plan.name}" · ${today}`);
-    replaceSchedule(JSON.parse(JSON.stringify(plan.schedule)));
+    replaceSchedule(JSON.parse(JSON.stringify(plan.schedule)), plan.dayNames || {});
     refreshPlanViews();
     showToast(`"${plan.name}" is now your current plan`);
 }
@@ -2311,8 +2326,8 @@ function selectDay(dayNumber) {
         btn.classList.toggle('active', parseInt(btn.dataset.day) === dayNumber);
     });
 
-    // Update title
-    document.getElementById('selectedDayName').textContent = `Day ${dayNumber}`;
+    // Pill text and the card title carry the day's name, if it has one
+    renderDayLabels();
 
     // Display exercises for this day
     displayExercisesForDay(dayNumber);
@@ -2369,18 +2384,35 @@ function displayExercisesForDay(dayNumber) {
         return;
     }
 
-    container.innerHTML = exercises.map((exercise, idx) => `
-        <div class="exercise-card">
+    const last = exercises.length - 1;
+    // ids are numbers for new exercises but may be strings in older data;
+    // JSON keeps either type intact inside the onclick attribute.
+    container.innerHTML = exercises.map((exercise, idx) => { const idArg = esc(JSON.stringify(exercise.id)); return `
+        <div class="exercise-card plan-row" data-ex-id="${exercise.id}">
             <div class="exercise-main">
                 <span class="exercise-index">${idx + 1}</span>
-                <span class="exercise-name">${esc(exercise.name)}</span>
+                <button type="button" class="plan-name" title="Rename" aria-label="Rename ${esc(exercise.name)}"
+                        onclick="renameExercise(${dayNumber}, ${idArg})">
+                    <span class="plan-name-text">${esc(exercise.name)}</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>
+                </button>
             </div>
-            <button class="icon-btn" type="button" aria-label="Delete ${esc(exercise.name)}"
-                    onclick="deleteExercise(${currentDay}, ${exercise.id})">
-                <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
-            </button>
+            <div class="plan-row-actions">
+                <button class="icon-btn icon-btn-plain" type="button" data-move="up" aria-label="Move ${esc(exercise.name)} up"
+                        onclick="moveExercise(${dayNumber}, ${idArg}, -1)" ${idx === 0 ? 'disabled' : ''}>
+                    <svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>
+                </button>
+                <button class="icon-btn icon-btn-plain" type="button" data-move="down" aria-label="Move ${esc(exercise.name)} down"
+                        onclick="moveExercise(${dayNumber}, ${idArg}, 1)" ${idx === last ? 'disabled' : ''}>
+                    <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+                </button>
+                <button class="icon-btn" type="button" aria-label="Delete ${esc(exercise.name)}"
+                        onclick="deleteExercise(${dayNumber}, ${idArg})">
+                    <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
+                </button>
+            </div>
         </div>
-    `).join('');
+    `; }).join('');
 }
 
 function deleteExercise(day, exerciseId) {
@@ -2393,6 +2425,161 @@ function deleteExercise(day, exerciseId) {
     populateExerciseSelect();
     renderHero(); // the day's exercise mix may have changed, so its image/count might too
     renderWeekStrip();
+}
+
+// ==================== DAY NAMES & PLAN EDITING ====================
+// Optional names for training days ("Push", "Legs"), stored per account at
+// dayNames/dayN. "Day N" stays in front so the numbering never gets lost.
+const DAY_NAME_MAX = 24;
+
+function cleanDayNames(raw) {
+    const out = {};
+    if (raw && typeof raw === 'object') {
+        Object.keys(raw).forEach(k => {
+            const v = raw[k];
+            if (/^day[1-7]$/.test(k) && typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, DAY_NAME_MAX);
+        });
+    }
+    return out;
+}
+
+function dayName(n) {
+    const names = (cachedData && cachedData.dayNames) || {};
+    return typeof names['day' + n] === 'string' ? names['day' + n] : '';
+}
+
+function dayLabel(n) {
+    const name = dayName(n);
+    return name ? `Day ${n} · ${name}` : `Day ${n}`;
+}
+
+function renderDayLabels() {
+    document.querySelectorAll('.day-pill').forEach(btn => {
+        btn.textContent = dayLabel(parseInt(btn.dataset.day, 10));
+    });
+    setText('selectedDayName', dayLabel(currentDay));
+    const btn = document.getElementById('renameDayBtn');
+    if (btn) btn.setAttribute('aria-label', `Name Day ${currentDay}`);
+}
+
+async function renameDay(n) {
+    n = n || currentDay;
+    const value = await uiPrompt({
+        title: `Name Day ${n}`,
+        message: 'A short name such as Push, Legs or Upper body. Leave it empty to remove the name.',
+        input: { label: 'Day name', value: dayName(n), placeholder: 'e.g. Push', maxLength: DAY_NAME_MAX },
+        okLabel: 'Save name'
+    });
+    if (value === null) return;   // cancelled
+    const name = value.replace(/\s+/g, ' ').trim().slice(0, DAY_NAME_MAX);
+    if (name === dayName(n)) return;
+
+    if (!cachedData.dayNames) cachedData.dayNames = {};
+    if (name) cachedData.dayNames['day' + n] = name;
+    else delete cachedData.dayNames['day' + n];
+    writeCache();
+    pushUpdate({ ['dayNames/day' + n]: name || null });
+
+    renderDayLabels();
+    renderWeekStrip();
+    renderHero();
+    showToast(name ? `Day ${n} is now called ${name}` : `Day ${n} no longer has a name`);
+}
+
+// Swap an exercise with its neighbour. Order is the array order, so this is
+// one write of that day's list.
+function moveExercise(day, exerciseId, dir) {
+    const list = (getScheduleData()['day' + day] || []).slice();
+    const i = list.findIndex(ex => ex && ex.id === exerciseId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+
+    saveScheduleDay(day, list);
+    displayExercisesForDay(day);
+    populateExerciseSelect();
+    updateExercisesToday();
+
+    // Keep keyboard focus on the moved row's arrow; if it hit the end of the
+    // list, the opposite arrow is the one still usable.
+    const row = document.querySelector(`#exercisesList [data-ex-id="${CSS.escape(String(exerciseId))}"]`);
+    if (row) {
+        const same = row.querySelector(dir < 0 ? '[data-move="up"]' : '[data-move="down"]');
+        const other = row.querySelector(dir < 0 ? '[data-move="down"]' : '[data-move="up"]');
+        (same && !same.disabled ? same : other) && (same && !same.disabled ? same : other).focus();
+    }
+}
+
+// Rename one exercise in the plan. Logs are tied to the name, so when the same
+// name appears on other days or in past logs, offer to rename those too.
+async function renameExercise(day, exerciseId) {
+    const list = (getScheduleData()['day' + day] || []).slice();
+    const idx = list.findIndex(ex => ex && ex.id === exerciseId);
+    if (idx < 0) return;
+    const oldName = String(list[idx].name);
+
+    const value = await uiPrompt({
+        title: 'Rename exercise',
+        input: { label: 'Exercise name', value: oldName, maxLength: 120 },
+        okLabel: 'Rename'
+    });
+    if (value === null) return;
+    const typed = cleanExerciseName(value);
+    if (!typed) { uiAlert('Name needed', 'Type a name for the exercise.'); return; }
+    if (typed === oldName) return;
+
+    // A case-only fix keeps what was typed; otherwise reuse an existing
+    // spelling so "leg press" joins "Leg press" instead of splitting history.
+    const newName = normName(typed) === normName(oldName) ? typed : canonicalExerciseName(typed);
+    if (list.some((ex, i) => i !== idx && ex && normName(ex.name) === normName(newName))) {
+        showToast(`${newName} is already on Day ${day}`);
+        return;
+    }
+
+    const schedule = getScheduleData();
+    const sameName = ex => ex && normName(ex.name) === normName(oldName);
+    const otherDays = [];
+    for (let d = 1; d <= 7; d++) {
+        if (d !== day && (schedule['day' + d] || []).some(sameName)) otherDays.push(d);
+    }
+    const logs = getLogsData().filter(l => l && normName(l.exercise) === normName(oldName));
+
+    let everywhere = false;
+    if (otherDays.length || logs.length) {
+        const where = [];
+        if (otherDays.length) where.push('on ' + otherDays.map(d => 'Day ' + d).join(', '));
+        if (logs.length) where.push(`in ${logs.length} logged session${logs.length === 1 ? '' : 's'}`);
+        everywhere = await uiConfirm({
+            title: 'Rename everywhere?',
+            message: `${oldName} is also ${where.join(' and ')}. Rename it there too, so its history and charts stay together?`,
+            okLabel: 'Rename everywhere',
+            cancelLabel: 'Only this day'
+        });
+    }
+
+    const updates = {};
+    list[idx] = Object.assign({}, list[idx], { name: newName });
+    cachedData.schedule['day' + day] = list;
+    updates['schedule/day' + day] = list;
+
+    if (everywhere) {
+        otherDays.forEach(d => {
+            const other = schedule['day' + d].map(ex => sameName(ex) ? Object.assign({}, ex, { name: newName }) : ex);
+            cachedData.schedule['day' + d] = other;
+            updates['schedule/day' + d] = other;
+        });
+        logs.forEach(l => {
+            l.exercise = newName;
+            updates['logs/' + l.id + '/exercise'] = newName;
+        });
+    }
+    writeCache();
+    pushUpdate(updates);
+
+    refreshPlanViews();
+    renderHero();
+    if (everywhere && logs.length) { updateCharts(); renderStats(); }
+    showToast(`Renamed to ${newName}`);
 }
 
 // ==================== DASHBOARD FUNCTIONALITY ====================
