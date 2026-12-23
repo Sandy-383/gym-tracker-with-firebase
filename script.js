@@ -550,6 +550,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireSettings();
     wireTheme();
     wireUnits();
+    wireLibrary();
     wireOnboarding();
     setupSetsLogUI();
     initChartDefaults();
@@ -1494,6 +1495,10 @@ function openAddExerciseSheet() {
     const sheet = document.getElementById('addExerciseSheet');
     if (!sheet) return;
     setText('sheetDayHint', `Adding to Day ${currentDay}`);
+    const input = document.getElementById('exerciseName');
+    if (input) input.value = '';
+    libraryMuscle = 'all';
+    renderLibrary();
     sheet.hidden = false;
     document.addEventListener('keydown', handleSheetKeydown);
     if (!window.matchMedia('(pointer: coarse)').matches) {
@@ -1866,6 +1871,143 @@ function sanitizeLog(log) {
     return clean;
 }
 
+// ==================== EXERCISE LIBRARY ====================
+// Common lifts, grouped by muscle, so most exercises are a tap instead of
+// typing. Exercises the user already has (plan or logs) are offered too.
+const EXERCISE_LIBRARY = {
+    Chest: ['Bench press', 'Incline bench press', 'Decline bench press', 'Dumbbell bench press', 'Incline dumbbell press',
+        'Machine chest press', 'Chest fly', 'Cable crossover', 'Pec deck', 'Push-up', 'Dips'],
+    Back: ['Deadlift', 'Pull-up', 'Chin-up', 'Lat pulldown', 'Barbell row', 'Dumbbell row', 'Seated cable row', 'T-bar row',
+        'Straight-arm pulldown', 'Face pull', 'Rack pull', 'Back extension'],
+    Legs: ['Squat', 'Front squat', 'Goblet squat', 'Hack squat', 'Leg press', 'Romanian deadlift', 'Sumo deadlift',
+        'Bulgarian split squat', 'Walking lunge', 'Step-up', 'Leg extension', 'Leg curl', 'Hip thrust', 'Glute bridge',
+        'Calf raise', 'Seated calf raise'],
+    Shoulders: ['Overhead press', 'Dumbbell shoulder press', 'Machine shoulder press', 'Arnold press', 'Lateral raise',
+        'Cable lateral raise', 'Front raise', 'Rear delt fly', 'Upright row', 'Shrug'],
+    Arms: ['Biceps curl', 'Dumbbell curl', 'Hammer curl', 'Preacher curl', 'Cable curl', 'Concentration curl',
+        'Triceps pushdown', 'Overhead triceps extension', 'Skull crusher', 'Close-grip bench press', 'Triceps kickback'],
+    Core: ['Plank', 'Side plank', 'Crunch', 'Cable crunch', 'Hanging leg raise', 'Leg raise', 'Russian twist',
+        'Ab wheel rollout', 'Mountain climber']
+};
+const MUSCLE_GROUPS = Object.keys(EXERCISE_LIBRARY);
+let libraryMuscle = 'all';
+
+function normName(name) {
+    return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+function cleanExerciseName(raw) {
+    const t = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+}
+
+// Every name the user has used, in their own spelling.
+function userExerciseNames() {
+    const names = new Map();
+    const add = n => { const k = normName(n); if (k && !names.has(k)) names.set(k, String(n).trim()); };
+    Object.values(getScheduleData()).forEach(list => (list || []).forEach(ex => ex && add(ex.name)));
+    getLogsData().forEach(l => add(l.exercise));
+    return names;
+}
+
+// The spelling to store: the user's existing one first (their history is
+// keyed by it), then the library's, else what they typed.
+function canonicalExerciseName(name) {
+    const key = normName(name);
+    const mine = userExerciseNames().get(key);
+    if (mine) return mine;
+    for (const group of MUSCLE_GROUPS) {
+        const hit = EXERCISE_LIBRARY[group].find(n => normName(n) === key);
+        if (hit) return hit;
+    }
+    return name;
+}
+
+function libraryEntries() {
+    const seen = new Set();
+    const out = [];
+    MUSCLE_GROUPS.forEach(group => EXERCISE_LIBRARY[group].forEach(name => {
+        seen.add(normName(name));
+        out.push({ name, group });
+    }));
+    userExerciseNames().forEach((name, key) => {
+        if (!seen.has(key)) out.push({ name, group: 'Yours' });
+    });
+    return out;
+}
+
+function renderLibrary() {
+    const list = document.getElementById('libraryList');
+    const chips = document.getElementById('muscleChips');
+    if (!list || !chips) return;
+    const input = document.getElementById('exerciseName');
+    const query = normName(input ? input.value : '');
+    const tokens = query ? query.split(' ') : [];
+
+    chips.innerHTML = ['all'].concat(MUSCLE_GROUPS).map(g => `
+        <button type="button" class="chip${libraryMuscle === g ? ' active' : ''}" role="radio"
+                aria-checked="${libraryMuscle === g}" data-muscle="${esc(g)}">${g === 'all' ? 'All' : esc(g)}</button>`).join('');
+
+    const onDay = new Set(((getScheduleData()['day' + currentDay]) || []).map(ex => normName(ex && ex.name)));
+    let rows = libraryEntries()
+        .filter(e => libraryMuscle === 'all' || e.group === libraryMuscle)
+        .filter(e => tokens.every(t => normName(e.name).includes(t)));
+    if (query) {
+        rows.sort((a, b) => {
+            const as = normName(a.name).startsWith(query), bs = normName(b.name).startsWith(query);
+            return as === bs ? a.name.localeCompare(b.name) : (as ? -1 : 1);
+        });
+    }
+
+    const exact = query && libraryEntries().some(e => normName(e.name) === query);
+    const custom = query && !exact
+        ? `<button type="button" class="library-row library-custom" data-add-name="${esc(cleanExerciseName(input.value))}">
+               <span class="library-copy"><span class="library-name">Add “${esc(cleanExerciseName(input.value))}”</span>
+               <span class="library-meta">Your own exercise</span></span>
+               <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+           </button>` : '';
+
+    // The custom option goes last when there are matches, so Enter (first row)
+    // picks the best match; with no matches it is the only row.
+    list.innerHTML = rows.map(e => {
+        const added = onDay.has(normName(e.name));
+        return `
+            <button type="button" class="library-row${added ? ' is-added' : ''}" data-add-name="${esc(e.name)}" ${added ? 'aria-disabled="true"' : ''}>
+                <span class="library-copy"><span class="library-name">${esc(e.name)}</span>
+                <span class="library-meta">${e.group === 'Yours' ? 'Your exercise' : esc(e.group)}</span></span>
+                <svg class="icon" aria-hidden="true"><use href="#i-${added ? 'check' : 'plus'}"/></svg>
+            </button>`;
+    }).join('') + custom || '<p class="card-hint library-empty">No matches.</p>';
+}
+
+function wireLibrary() {
+    const input = document.getElementById('exerciseName');
+    if (input) {
+        input.addEventListener('input', renderLibrary);
+        input.addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            // Enter takes the first row: the best match, or the custom name.
+            const first = document.querySelector('#libraryList .library-row:not(.is-added)');
+            if (first) addExerciseToDay(first.dataset.addName);
+            else if (input.value.trim()) addExerciseToDay();
+        });
+    }
+    const chips = document.getElementById('muscleChips');
+    if (chips) chips.addEventListener('click', e => {
+        const chip = e.target.closest('[data-muscle]');
+        if (!chip) return;
+        libraryMuscle = chip.dataset.muscle;
+        renderLibrary();
+    });
+    const list = document.getElementById('libraryList');
+    if (list) list.addEventListener('click', e => {
+        const row = e.target.closest('[data-add-name]');
+        if (!row) return;
+        if (row.classList.contains('is-added')) { showToast(`${row.dataset.addName} is already on Day ${currentDay}`); return; }
+        addExerciseToDay(row.dataset.addName);
+    });
+}
+
 // ==================== FIRST RUN: STARTER PLANS ====================
 // A brand-new account opens on an empty plan, which gives nothing to tap.
 // Offered once per account, and only when the server copy is truly empty,
@@ -2176,28 +2318,39 @@ function selectDay(dayNumber) {
     displayExercisesForDay(dayNumber);
 }
 
-function addExerciseToDay() {
+// Adds one exercise to the day being edited. `nameArg` comes from a library
+// row; without it the search box's text is used (a custom exercise). The sheet
+// stays open so several can be added in a row.
+function addExerciseToDay(nameArg) {
     const input = document.getElementById('exerciseName');
-    const exerciseName = input.value.trim();
+    const typed = cleanExerciseName(nameArg != null ? nameArg : (input ? input.value : ''));
 
-    if (!exerciseName) {
-        uiAlert('Name needed', 'Enter an exercise name first.');
+    if (!typed) {
+        uiAlert('Name needed', 'Search for an exercise or type a name first.');
         return;
     }
+    // Same exercise, same spelling: "bench press" joins "Bench press" rather
+    // than starting a separate history in the charts.
+    const exerciseName = canonicalExerciseName(typed);
 
     const schedule = getScheduleData();
     const dayKey = `day${currentDay}`;
     const exercises = (schedule[dayKey] || []).slice();
+    if (exercises.some(ex => ex && normName(ex.name) === normName(exerciseName))) {
+        showToast(`${exerciseName} is already on Day ${currentDay}`);
+        return;
+    }
 
     exercises.push({ name: exerciseName, id: Date.now() });
 
     saveScheduleDay(currentDay, exercises);
-    input.value = '';
+    if (input) input.value = '';
     displayExercisesForDay(currentDay);
     populateExerciseSelect();
     renderHero(); // exercise count may have changed for the day currently shown on Home
     renderWeekStrip();
-    closeAddExerciseSheet();
+    renderLibrary();
+    showToast(`Added ${exerciseName} to Day ${currentDay}`);
 }
 
 function displayExercisesForDay(dayNumber) {

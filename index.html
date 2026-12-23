@@ -678,13 +678,13 @@
                 </button>
             </div>
             <div class="field">
-                <label for="exerciseName">Exercise name</label>
-                <input type="text" id="exerciseName" placeholder="e.g. Dumbbell press" autocomplete="off"
-                       onkeypress="if(event.key==='Enter') addExerciseToDay()">
+                <label for="exerciseName">Search, or type your own</label>
+                <input type="search" id="exerciseName" placeholder="e.g. Bench press" autocomplete="off"
+                       enterkeyhint="done" aria-controls="libraryList">
             </div>
-            <button type="button" class="btn btn-primary btn-block" onclick="addExerciseToDay()">
-                <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add Exercise
-            </button>
+            <div class="muscle-chips" id="muscleChips" role="radiogroup" aria-label="Muscle group"></div>
+            <div class="library-list" id="libraryList" role="list"></div>
+            <button type="button" class="btn btn-primary btn-block" onclick="closeAddExerciseSheet()">Done</button>
         </div>
     </div>
 

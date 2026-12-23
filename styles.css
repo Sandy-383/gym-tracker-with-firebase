@@ -729,7 +729,7 @@ button.greeting-avatar:focus-visible { outline: 2px solid var(--accent); outline
    focus and does not zoom back out. min-height gives every field a 46px target,
    comfortably over the 44px minimum, without depending on line-height. */
 input[type="text"], input[type="email"], input[type="password"],
-input[type="number"], input[type="date"], select {
+input[type="number"], input[type="date"], input[type="search"], select {
     font: inherit;
     font-size: 16px;
     color: var(--ink);
@@ -1745,3 +1745,48 @@ html.auth-mode .gate-view:not([hidden]) > *:nth-child(n+8) { animation-delay: 53
     * { transition: none !important; animation: none !important; }
     .hero-progress-fill, .ring-fill { transition: none !important; }
 }
+
+/* ---------------- Exercise library (Add exercise sheet) ---------------- */
+.sheet .field + .muscle-chips { margin-top: -6px; }
+.muscle-chips {
+    display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -22px 12px; padding: 2px 22px;
+}
+.muscle-chips::-webkit-scrollbar { display: none; }
+.chip {
+    flex: none; font: inherit; font-size: 12.5px; font-weight: 600;
+    color: var(--ink-2); background: rgb(var(--tint) / 0.055);
+    border: 1px solid var(--field-border); border-radius: var(--radius-full);
+    padding: 7px 14px; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.chip:hover { background: rgb(var(--tint) / 0.10); color: var(--ink); }
+.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.library-list {
+    display: flex; flex-direction: column;
+    max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain;
+    margin: 0 -8px 14px; padding: 0 8px;
+}
+.library-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; text-align: left; font: inherit; color: var(--ink);
+    background: transparent; border: 0; border-bottom: 1px solid var(--line);
+    padding: 11px 6px; cursor: pointer; border-radius: 0;
+}
+.library-row:last-child { border-bottom: 0; }
+.library-row:hover { background: var(--sunken); }
+.library-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.library-row .icon { width: 18px; height: 18px; color: var(--accent-ink); flex: none; }
+.library-row.is-added { cursor: default; }
+.library-row.is-added .library-name { color: var(--ink-muted); }
+.library-row.is-added .icon { color: var(--good); }
+.library-copy { display: flex; flex-direction: column; min-width: 0; }
+.library-name { font-size: 14px; font-weight: 600; }
+.library-meta { font-size: 12px; color: var(--ink-muted); }
+.library-custom .library-name { color: var(--accent-ink); }
+.library-empty { padding: 12px 6px; }
+@media (min-width: 861px) { .muscle-chips { margin: 0 -24px 12px; padding: 2px 24px; } }
+
+/* The search field keeps the app's look: no native rounded/pill styling. */
+input[type="search"] { -webkit-appearance: none; appearance: none; }
