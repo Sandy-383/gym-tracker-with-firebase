@@ -1044,6 +1044,18 @@ select {
 .log-form h4 { font-size: 13.5px; font-weight: 650; color: var(--ink); }
 .log-form .field { margin-bottom: 12px; }
 
+/* "Last time" hint under the exercise name in the log form */
+.last-time {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 10px; padding: 9px 12px;
+    background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.last-time[hidden] { display: none; }
+.last-time-copy { display: flex; flex-direction: column; min-width: 0; }
+.last-time-label { font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-muted); }
+.last-time-sets { font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.last-time .btn[hidden] { display: none; }
+
 .set-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .set-row .set-label {
     font-size: 12px;

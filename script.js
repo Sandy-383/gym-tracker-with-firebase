@@ -2213,7 +2213,55 @@ function loadLogIntoForm(date, exerciseName, sessionNumber) {
     const deleteBtn = document.getElementById('deleteLogBtn');
     if (deleteBtn) deleteBtn.hidden = !existing;
 
+    renderLastTime(exerciseName, date, wanted, !existing);
     return !!existing;
+}
+
+// ----------------- "Last time" hint -----------------
+// The most recent session of this exercise before the one being edited
+// (earlier date, or the same date with a lower session number).
+function previousLogOf(exerciseName, date, sessionNumber) {
+    const before = l => l.date < date || (l.date === date && (parseInt(l.sessionNumber) || 1) < sessionNumber);
+    return getLogsData()
+        .filter(l => l.exercise === exerciseName && l.date && before(l))
+        .sort((a, b) => (a.date === b.date
+            ? (parseInt(a.sessionNumber) || 1) - (parseInt(b.sessionNumber) || 1)
+            : (a.date < b.date ? -1 : 1)))
+        .pop() || null;
+}
+
+// "12×85 / 10×85" when sets carry weights; older logs: "12 / 10 / 10 @ 85 kg".
+function describeSets(log) {
+    const sets = Array.isArray(log.sets) ? log.sets : [];
+    if (!sets.length) return repsOf(log) + ' reps';
+    if (sets.some(st => st && typeof st.weight === 'number')) return sets.map(formatSetWithWeight).join(' / ');
+    const text = sets.map(formatSet).join(' / ');
+    return typeof log.weight === 'number' ? `${text} @ ${log.weight} kg` : text;
+}
+
+let lastTimeLog = null;
+
+function renderLastTime(exerciseName, date, sessionNumber, canCopy) {
+    const box = document.getElementById('lastTime');
+    if (!box) return;
+    lastTimeLog = previousLogOf(exerciseName, date, sessionNumber);
+    box.hidden = !lastTimeLog;
+    if (!lastTimeLog) return;
+    setText('lastTimeLabel', 'Last time · ' + formatDate(lastTimeLog.date));
+    setText('lastTimeSets', describeSets(lastTimeLog));
+    const btn = document.getElementById('copyLastBtn');
+    if (btn) {
+        btn.hidden = !canCopy;
+        btn.setAttribute('aria-label', 'Copy sets from ' + formatDate(lastTimeLog.date));
+    }
+}
+
+// Fills the rows with last time's reps and weights, ready to adjust and save.
+function copyLastTime() {
+    if (!lastTimeLog) return;
+    renderSetsForLog(lastTimeLog.sets || [], typeof lastTimeLog.weight === 'number' ? lastTimeLog.weight : null);
+    updateTotalFromUI();
+    setText('logMessage', 'Copied from ' + formatDate(lastTimeLog.date) + '. Adjust anything that changed, then save.');
 }
 
 // ==================== DELETING A LOGGED SESSION ====================
@@ -2396,9 +2444,12 @@ function logExercise() {
     currentExerciseForLogging.date = curDate;
     currentExerciseForLogging.sessionNumber = curSessionNumber;
 
-    // There is now a saved session at this position, so it can be deleted.
+    // There is now a saved session at this position, so it can be deleted
+    // (and there is nothing left to copy into).
     const deleteBtn = document.getElementById('deleteLogBtn');
     if (deleteBtn) deleteBtn.hidden = false;
+    const copyBtn = document.getElementById('copyLastBtn');
+    if (copyBtn) copyBtn.hidden = true;
 
     // Compare with next session for the same exercise (chronological)
     const comparison = compareWithNextSession(Object.assign({ id: logId }, newLog), getLogsData());
@@ -2433,6 +2484,9 @@ function setupSetsLogUI() {
 
     const deleteBtn = document.getElementById('deleteLogBtn');
     if (deleteBtn) deleteBtn.addEventListener('click', (e) => { e.preventDefault(); deleteLoggedSession(); });
+
+    const copyBtn = document.getElementById('copyLastBtn');
+    if (copyBtn) copyBtn.addEventListener('click', (e) => { e.preventDefault(); copyLastTime(); });
 
     // Ensure at least one set row exists
     renderSetsForLog([]);
