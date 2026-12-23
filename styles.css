@@ -255,11 +255,11 @@ html.is-native body {
     place-items: center;
     width: 38px; height: 38px;
     border-radius: 12px;
-    background: var(--accent);
-    color: #fff;
+    background: #101c25;   /* the icon's own background, shown while it loads */
+    overflow: hidden;
     flex: none;
 }
-.brand-mark .icon { width: 20px; height: 20px; }
+.brand-mark img { display: block; width: 100%; height: 100%; }
 
 .brand-copy { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--nav-ink); }

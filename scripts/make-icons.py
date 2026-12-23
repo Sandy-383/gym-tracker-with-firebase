@@ -113,6 +113,7 @@ save(compose(192, 0.44), WEB, 'icon-192.png')
 save(compose(512, 0.44), WEB, 'icon-512.png')
 save(compose(512, 0.38), WEB, 'icon-maskable-512.png')  # maskable safe zone: 40% radius
 save(compose(32, 0.47, 'rounded', 0.2), WEB, 'icon-32.png')
+save(compose(128, 0.47), WEB, 'brand-128.png')          # in-app header + loading screen (CSS rounds it)
 
 with open(os.path.join(RES, 'values', 'ic_launcher_background.xml'), 'w', newline='\n') as f:
     f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
