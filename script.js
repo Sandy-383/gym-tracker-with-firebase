@@ -84,7 +84,9 @@ const BOOT_TIMEOUT_MS = 9000;
 // sideloaded Android APK has no store, so it checks a small Firebase node instead.
 // `window.androidBridge` is injected directly by Capacitor's native Android code
 // (unconditionally, with no plugin needed), so it's a reliable native-vs-web check.
-const APP_VERSION_CODE = 6; // Keep in sync with android/app/build.gradle's versionCode.
+// Fallback only: the update check asks the installed APK for its real versionCode,
+// because with live updates this file can be newer than the APK running it.
+const APP_VERSION_CODE = 7; // Keep in sync with android/app/build.gradle's versionCode.
 const UPDATE_DISMISSED_KEY = 'gymTrackerUpdateDismissed';
 let pendingUpdate = null; // { apkUrl, versionCode }
 
@@ -172,13 +174,69 @@ function wireNativeShell() {
 
     wireHardwareBack();
 
+    // Tell the live updater this version of the screens started fine. If a
+    // downloaded update never gets this far, the plugin rolls back to the last
+    // version that did.
+    const Updater = capPlugin('CapacitorUpdater');
+    if (Updater && Updater.notifyAppReady) Updater.notifyAppReady().catch(() => {});
+    checkLiveUpdate();
+
     // Coming back to the app after time in the background re-checks for an
     // update, so a cold start is not the only moment the prompt can appear.
     const CapApp = capPlugin('App');
     if (CapApp && CapApp.addListener) {
         CapApp.addListener('resume', () => {
             checkForAppUpdate();
+            checkLiveUpdate();
         });
+    }
+}
+
+// ==================== LIVE UPDATES (native Android only) ====================
+// Changes to the screens (HTML/CSS/JS) reach installed apps without a reinstall:
+// the website deploy publishes live/manifest.json plus a zip of the web files
+// (scripts/build-live-update.js). The app downloads a newer zip in the
+// background and switches to it the next time it is put away or reopened —
+// no prompt, no Chrome, nothing left in Downloads.
+//
+// A bundle is only used if it was built for this exact native shell
+// (manifest.native === the APK's versionCode). After a native change the
+// versionCode goes up, older shells skip the live update and get the normal
+// APK update prompt instead.
+const LIVE_MANIFEST_URL = 'https://sandy-383.github.io/gym-tracker-with-firebase/live/manifest.json';
+let liveUpdateRunning = false;
+
+async function checkLiveUpdate() {
+    const Updater = capPlugin('CapacitorUpdater');
+    const CapApp = capPlugin('App');
+    if (!Updater || !CapApp || liveUpdateRunning || !navigator.onLine) return;
+    liveUpdateRunning = true;
+    try {
+        const [appInfo, running, manifest] = await Promise.all([
+            CapApp.getInfo(),
+            fetch('web-version.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})),
+            fetch(LIVE_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+        ]);
+        if (!manifest || !manifest.version || !manifest.url) return;
+        if (String(manifest.native) !== String(appInfo.build)) return;   // built for a different shell
+        if (running && running.version === manifest.version) return;     // already on it
+
+        // Downloaded on an earlier check but not switched to yet?
+        const listed = await Updater.list().catch(() => ({ bundles: [] }));
+        let bundle = (listed.bundles || []).find(b => b.version === manifest.version && b.status !== 'error' && b.status !== 'deleted');
+        if (!bundle) {
+            bundle = await Updater.download({
+                url: new URL(manifest.url, LIVE_MANIFEST_URL).href,
+                version: manifest.version,
+                checksum: manifest.checksum
+            });
+        }
+        await Updater.next({ id: bundle.id });
+        console.info('[live-update] ' + manifest.version + ' ready; applies when the app is reopened');
+    } catch (err) {
+        console.warn('[live-update] skipped:', err && (err.message || err));
+    } finally {
+        liveUpdateRunning = false;
     }
 }
 
@@ -187,10 +245,15 @@ function checkForAppUpdate() {
     const openSheet = document.getElementById('updateSheet');
     if (openSheet && !openSheet.hidden) return; // already showing
 
-    fb.db.ref('gymTracker/appVersion').once('value').then(snap => {
+    const CapApp = capPlugin('App');
+    const installedBuild = CapApp && CapApp.getInfo
+        ? CapApp.getInfo().then(i => parseInt(i.build, 10) || APP_VERSION_CODE).catch(() => APP_VERSION_CODE)
+        : Promise.resolve(APP_VERSION_CODE);
+
+    Promise.all([fb.db.ref('gymTracker/appVersion').once('value'), installedBuild]).then(([snap, installed]) => {
         const info = snap.val();
         if (!info || !info.latestVersionCode || !info.apkUrl) return;
-        if (info.latestVersionCode <= APP_VERSION_CODE) return;
+        if (info.latestVersionCode <= installed) return;
 
         const dismissed = Number(localStorage.getItem(UPDATE_DISMISSED_KEY) || 0);
         if (dismissed >= info.latestVersionCode) return;

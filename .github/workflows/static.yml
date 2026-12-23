@@ -33,6 +33,13 @@ jobs:
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      # Live update for installed Android apps: zips the web files into
+      # live/ next to the site (see scripts/build-live-update.js). Never
+      # blocks the site deploy — a failure here only means phones keep the
+      # version they have.
+      - name: Build live-update bundle
+        continue-on-error: true
+        run: node scripts/build-live-update.js
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

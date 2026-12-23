@@ -7,10 +7,13 @@ android {
         applicationId "com.gymtracker.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // Bump both together with APP_VERSION_CODE in script.js — the in-app
-        // update prompt compares that number against gymTracker/appVersion.
-        versionCode 6
-        versionName "1.5"
+        // Bump ONLY for native changes (plugins, permissions, Android files),
+        // together with APP_VERSION_CODE in script.js. Web-only changes keep
+        // this number and reach phones as silent live updates; a bump means
+        // they need the APK (gymTracker/appVersion prompt) before live updates
+        // resume. See scripts/build-live-update.js.
+        versionCode 7
+        versionName "1.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

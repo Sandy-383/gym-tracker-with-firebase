@@ -42,4 +42,23 @@ fs.mkdirSync(WWW, { recursive: true });
 for (const file of FILES) copyFile(file);
 for (const dir of DIRS) copyDir(dir);
 
-console.log(`Copied ${FILES.length} files and ${DIRS.length} folders into www/`);
+// Stamp the web content with a hash of its files. The app reads this to know
+// which live-update bundle it is running (see build-live-update.js): same
+// files, same version, so a commit that changes no web file never makes phones
+// download anything.
+const crypto = require('crypto');
+function listFiles(dir) {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+        const p = path.join(dir, e.name);
+        return e.isDirectory() ? listFiles(p) : [p];
+    });
+}
+const hash = crypto.createHash('sha256');
+listFiles(WWW).map(p => path.relative(WWW, p).split(path.sep).join('/')).sort().forEach(rel => {
+    hash.update(rel + '\0');
+    hash.update(fs.readFileSync(path.join(WWW, rel)));
+});
+const version = hash.digest('hex').slice(0, 12);
+fs.writeFileSync(path.join(WWW, 'web-version.json'), JSON.stringify({ version }) + '\n');
+
+console.log(`Copied ${FILES.length} files and ${DIRS.length} folders into www/ (web version ${version})`);
