@@ -31,6 +31,7 @@
     --sunken:      rgba(16, 35, 63, 0.045);        /* recessed panel inside a card */
     --line:        rgba(16, 35, 63, 0.12);         /* hairline border */
     --grid:        rgba(16, 35, 63, 0.08);         /* chart gridline, one step off surface */
+    --tint:        16 35 63;                       /* "r g b" of hover/pill tints: rgb(var(--tint) / a) */
 
     /* Ink — all >= 4.5:1 on both --page and --card-solid */
     --ink:         #10233F;                        /* dark navy text */
@@ -81,7 +82,53 @@
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
-html { background: #E8EEF5; }
+/* Dark theme. script.js sets data-theme on <html> from the Settings choice
+   (System follows the phone). Same navy hue family, inverted by value.
+   Contrast on --card-solid (#142033):
+     ink #E8EEF6 14.0:1 · ink-2 #C5D2E3 10.7:1 · ink-muted #93A4BA 6.4:1
+     white on --accent #3A6EA8 5.3:1 · good #5BD08F 8.5:1 · bad #F2958B 7.4:1 */
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --page:        #0A1220;
+    --card:        rgba(24, 37, 58, 0.72);
+    --card-solid:  #142033;
+    --field-bg:    rgba(255, 255, 255, 0.06);
+    --field-border: rgba(255, 255, 255, 0.16);
+    --sunken:      rgba(255, 255, 255, 0.045);
+    --line:        rgba(255, 255, 255, 0.11);
+    --grid:        rgba(255, 255, 255, 0.08);
+    --tint:        255 255 255;
+
+    --ink:         #E8EEF6;
+    --ink-2:       #C5D2E3;
+    --ink-muted:   #93A4BA;
+    --ink-faint:   rgba(232, 238, 246, 0.38);
+
+    --accent:      #3A6EA8;
+    --accent-deep: #08111F;
+    --accent-mid:  #9CB8DC;
+    --accent-ink:  #A9C6EC;
+    --accent-wash: rgba(120, 165, 220, 0.12);
+    --focus:       rgba(120, 165, 220, 0.40);
+
+    --series-1:    #8FB4E3;
+    --series-2:    #4F86C2;
+
+    --good:        #5BD08F;
+    --good-wash:   rgba(91, 208, 143, 0.13);
+    --bad:         #F2958B;
+    --bad-wash:    rgba(242, 149, 139, 0.13);
+
+    --nav-bg:      #050C18;
+    --shadow:      0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 30px rgba(0, 0, 0, 0.35);
+}
+/* --bad is a light coral in dark mode, which is right for text but too pale
+   behind white button text, so the filled danger button keeps a deep red. */
+html[data-theme="dark"] .btn-danger { background: #B5382C; }
+html[data-theme="dark"] .btn-danger:hover { background: #9E2F25; }
+
+html { background: var(--page); }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -280,8 +327,8 @@ html.is-native body {
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
 }
-.view-btn:hover { color: var(--ink); background: rgba(16, 35, 63, 0.05); }
-.view-btn.active { background: var(--card-solid); color: var(--accent); box-shadow: var(--shadow); }
+.view-btn:hover { color: var(--ink); background: rgb(var(--tint) / 0.05); }
+.view-btn.active { background: var(--card-solid); color: var(--accent-ink); box-shadow: var(--shadow); }
 .segmented-sm .view-btn { padding: 5px 12px; font-size: 12px; }
 
 /* ---------------- Auth gate ----------------
@@ -594,7 +641,7 @@ button.greeting-avatar:focus-visible { outline: 2px solid var(--accent); outline
     fill: none;
     stroke-width: 9;
 }
-.progress-ring .ring-track { stroke: rgba(16, 35, 63, 0.10); }
+.progress-ring .ring-track { stroke: rgb(var(--tint) / 0.10); }
 .progress-ring .ring-fill {
     stroke: var(--accent);
     stroke-linecap: round;
@@ -777,7 +824,7 @@ select {
 .cal-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); }
 .cal-dot { display: inline-block; }
 .cal-today {
-    border: 0; background: transparent; color: var(--accent);
+    border: 0; background: transparent; color: var(--accent-ink);
     font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
     padding: 6px 8px; border-radius: var(--radius-sm);
 }
@@ -822,8 +869,8 @@ select {
 }
 .btn-primary:active { transform: translateY(0); box-shadow: 0 2px 8px rgba(20, 43, 74, 0.30); }
 
-.btn-ghost { background: rgba(16, 35, 63, 0.06); color: var(--ink-2); border-color: var(--field-border); }
-.btn-ghost:hover { background: rgba(16, 35, 63, 0.11); color: var(--ink); }
+.btn-ghost { background: rgb(var(--tint) / 0.06); color: var(--ink-2); border-color: var(--field-border); }
+.btn-ghost:hover { background: rgb(var(--tint) / 0.11); color: var(--ink); }
 
 .btn-block { width: 100%; margin-top: 4px; }
 /* Stacked block buttons need real separation, not the 4px that only has to
@@ -891,14 +938,14 @@ select {
     font-size: 13px;
     font-weight: 650;
     color: var(--ink-2);
-    background: rgba(16, 35, 63, 0.055);
+    background: rgb(var(--tint) / 0.055);
     border: 1px solid var(--field-border);
     border-radius: var(--radius-full);
     padding: 11px 20px;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
-.day-pill:hover { background: rgba(16, 35, 63, 0.10); color: var(--ink); transform: translateY(-1px); }
+.day-pill:hover { background: rgb(var(--tint) / 0.10); color: var(--ink); transform: translateY(-1px); }
 .day-pill.active {
     background: var(--accent);
     border-color: var(--accent);
@@ -933,7 +980,7 @@ select {
     place-items: center;
     width: 38px; height: 38px;
     border-radius: var(--radius-full);
-    background: rgba(16, 35, 63, 0.08);
+    background: rgb(var(--tint) / 0.08);
     color: var(--ink-muted);
     flex: none;
 }
@@ -960,7 +1007,7 @@ select {
     place-items: center;
     width: 26px; height: 26px;
     border-radius: 50%;
-    background: rgba(16, 35, 63, 0.08);
+    background: rgb(var(--tint) / 0.08);
     color: var(--ink-muted);
     font-size: 11.5px;
     font-weight: 700;
@@ -1089,7 +1136,7 @@ select {
 
 /* Emphasis, used sparingly: personal-best and current-streak tiles only.
    Solid navy + a soft navy-tinted shadow ring — no gradient, no glow hack. */
-.stat-accent .stat-value { color: var(--accent); }
+.stat-accent .stat-value { color: var(--accent-ink); }
 .stat-up .stat-value { color: var(--good); }
 .exercise-meta .vs-up { color: var(--good); font-weight: 600; }
 .exercise-meta .vs-down { color: var(--bad); font-weight: 600; }
@@ -1125,7 +1172,7 @@ select {
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
-.week-strip-day:hover { background: rgba(16, 35, 63, 0.10); transform: translateY(-1px); }
+.week-strip-day:hover { background: rgb(var(--tint) / 0.10); transform: translateY(-1px); }
 .week-strip-day.is-today { border-color: var(--accent); }
 .week-strip-day .week-strip-label { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--ink-muted); text-transform: uppercase; }
 .week-strip-day .week-strip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--field-border); }

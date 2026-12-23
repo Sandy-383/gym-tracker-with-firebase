@@ -368,6 +368,52 @@ async function manualUpdateCheck() {
     }
 }
 
+// ==================== THEME ====================
+// A per-device choice (System / Light / Dark). index.html applies it before
+// first paint with the same rule; this keeps it live afterwards.
+const THEME_KEY = 'gymTrackerTheme';
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+function themeChoice() {
+    let v = null;
+    try { v = localStorage.getItem(THEME_KEY); } catch (e) { /* storage blocked */ }
+    return v === 'light' || v === 'dark' ? v : 'system';
+}
+
+function applyTheme() {
+    const choice = themeChoice();
+    const dark = choice === 'dark' || (choice === 'system' && !!(darkQuery && darkQuery.matches));
+    const next = dark ? 'dark' : 'light';
+    const changed = document.documentElement.getAttribute('data-theme') !== next;
+    document.documentElement.setAttribute('data-theme', next);
+    document.querySelectorAll('[data-theme-choice]').forEach(btn => {
+        const on = btn.dataset.themeChoice === choice;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    // Chart colours are read from the CSS variables when a chart is built.
+    if (changed && typeof Chart !== 'undefined') {
+        initChartDefaults();
+        if (currentUser && document.getElementById('exerciseSelect')) updateCharts();
+    }
+}
+
+function wireTheme() {
+    document.querySelectorAll('[data-theme-choice]').forEach(btn => btn.addEventListener('click', () => {
+        try { localStorage.setItem(THEME_KEY, btn.dataset.themeChoice); } catch (e) { /* storage blocked */ }
+        applyTheme();
+    }));
+    if (darkQuery) {
+        const onChange = () => { if (themeChoice() === 'system') applyTheme(); };
+        if (darkQuery.addEventListener) darkQuery.addEventListener('change', onChange);
+        else if (darkQuery.addListener) darkQuery.addListener(onChange);
+        // Safety net: some WebViews only update the media query, without the
+        // event, when the phone flips dark mode while the app is backgrounded.
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) onChange(); });
+    }
+    applyTheme();
+}
+
 // ==================== SETTINGS / ABOUT ====================
 // Left empty until there is a real support inbox; the row stays hidden.
 const SUPPORT_EMAIL = '';
@@ -398,19 +444,23 @@ function wireSettings() {
     renderAppVersion();
 }
 
+// web-version.json only exists in the app build (scripts/build-www.js), so the
+// website just says "Web app" instead of requesting a file it doesn't have.
 async function renderAppVersion() {
     const CapApp = capPlugin('App');
+    if (!isNativeAndroidApp() || !CapApp || !CapApp.getInfo) {
+        setText('appVersionText', 'Web app');
+        return;
+    }
     const web = await fetch('web-version.json', { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : null)).catch(() => null);
     const screens = web && web.version ? ' · screens ' + String(web.version).slice(0, 7) : '';
-    if (isNativeAndroidApp() && CapApp && CapApp.getInfo) {
-        try {
-            const info = await CapApp.getInfo();
-            setText('appVersionText', `${info.version} (build ${info.build})${screens}`);
-            return;
-        } catch (e) { /* fall through */ }
+    try {
+        const info = await CapApp.getInfo();
+        setText('appVersionText', `${info.version} (build ${info.build})${screens}`);
+    } catch (e) {
+        setText('appVersionText', 'App' + screens);
     }
-    setText('appVersionText', 'Web app' + screens);
 }
 
 function openUpdateSheet(info) {
@@ -454,6 +504,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireSheetUI();
     wireNativeShell();   // no-op on the web build
     wireSettings();
+    wireTheme();
     setupSetsLogUI();
     initChartDefaults();
     setTodayDate();

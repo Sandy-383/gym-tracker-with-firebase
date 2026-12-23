@@ -24,6 +24,15 @@
     <link rel="apple-touch-icon" href="icons/icon-180.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 
+    <!-- Theme before first paint, so a dark-mode user never sees a light flash.
+         Kept in sync with applyTheme() in script.js. -->
+    <script>
+        try {
+            var t = localStorage.getItem('gymTrackerTheme');
+            var dark = t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        } catch (e) {}
+    </script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -589,6 +598,14 @@
             <section class="card">
                 <div class="card-head"><h3>Settings</h3></div>
                 <div class="settings-list" id="settingsList">
+                    <div class="settings-row">
+                        <span class="settings-label" id="themeLabel">Theme</span>
+                        <div class="segmented segmented-sm" role="radiogroup" aria-labelledby="themeLabel">
+                            <button type="button" class="view-btn" role="radio" data-theme-choice="system">System</button>
+                            <button type="button" class="view-btn" role="radio" data-theme-choice="light">Light</button>
+                            <button type="button" class="view-btn" role="radio" data-theme-choice="dark">Dark</button>
+                        </div>
+                    </div>
                     <div class="settings-row" id="appUpdateRow" hidden>
                         <span class="settings-label">App updates</span>
                         <button type="button" class="btn btn-ghost btn-sm" id="checkUpdatesBtn">Check now</button>
