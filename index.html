@@ -138,7 +138,7 @@
             <!-- Create account -->
             <form class="gate-view" id="gateSignUp" hidden novalidate>
                 <h1 class="gate-title">Create account</h1>
-                <p class="gate-sub">After signing up, the owner has to add you before your log opens.</p>
+                <p class="gate-sub">Free. Your plan and log sync across all your devices.</p>
                 <div class="field">
                     <label for="signUpName">Your name</label>
                     <input type="text" id="signUpName" autocomplete="name" autocapitalize="words" maxlength="60" required>
@@ -187,12 +187,12 @@
                 </div>
             </form>
 
-            <!-- Signed in, but not on the allowlist -->
+            <!-- Signed in, but the server refused to open this account's data -->
             <div class="gate-view" id="gateDenied" hidden>
-                <h1 class="gate-title">Waiting for access</h1>
+                <h1 class="gate-title">Can't open your log</h1>
                 <p class="gate-sub">
-                    Your account exists but hasn't been added yet. Send this ID to whoever
-                    runs the tracker and they'll let you in.
+                    The server didn't let this account in. Try again in a moment. If it keeps
+                    happening, contact support and include this account ID.
                 </p>
                 <div class="uid-box">
                     <code id="deniedUid">—</code>

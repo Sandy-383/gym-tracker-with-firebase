@@ -1,22 +1,20 @@
 # Gym Tracker — setup guide
 
-A private training log for you and a few friends. Each person signs in with email +
-password and sees **only their own** data. Nobody gets in unless you add their
-account ID to an allowlist by hand.
+A training log anyone can sign up for. Each person signs in with email + password
+or Google and sees **only their own** data.
 
-Follow the steps in order. Steps 1–6 are one-time. Step 7 is per friend.
+Follow the steps in order. Steps 1–6 are one-time.
 
 ---
 
 ## How access actually works
 
-Three things have to be true before anyone can read or write a single byte:
+Two things have to be true before anyone can read or write a single byte:
 
 1. They are **signed in** (Firebase Authentication).
-2. Their **uid is in `gymTracker/allowlist`** — a node only you can write.
-3. They are touching **their own** `gymTracker/users/<their-uid>` subtree.
+2. They are touching **their own** `gymTracker/users/<their-uid>` subtree.
 
-All three are enforced by `database.rules.json` on Google's servers, not by the app.
+Both are enforced by `database.rules.json` on Google's servers, not by the app.
 That matters: the database is reachable over the REST API by anyone who knows the
 URL, so UI-level checks would protect nothing. The rules are the real gate.
 
@@ -54,10 +52,10 @@ each of these and confirm the result:
 | Simulated request | Location | Auth | Expect |
 |---|---|---|---|
 | Read | `/gymTracker/users/abc` | Unauthenticated | **Denied** |
-| Read | `/gymTracker/users/abc` | Authenticated as `abc` | **Denied** (not allowlisted yet) |
-| Write | `/gymTracker/allowlist/abc` | Authenticated as `abc` | **Denied** |
+| Read | `/gymTracker/users/abc` | Authenticated as `xyz` | **Denied** |
+| Read | `/gymTracker/users/abc` | Authenticated as `abc` | **Allowed** |
 
-All three must be denied. If any is allowed, the rules did not save.
+If the first two are allowed, the rules did not save.
 
 ## 4. Turn on GitHub Pages
 
@@ -81,38 +79,22 @@ All three must be denied. If any is allowed, the rules did not save.
 The app reports this one as *"This web address is not in the Firebase
 authorised-domains list yet."*
 
-## 6. Create your own account and allowlist yourself
+## 6. Create your account
 
 1. Open your Pages URL. You'll get the sign-in screen.
-2. **Create account** → your email + a password (6+ characters)
-3. You'll land on **"Waiting for access"** showing your account ID. Tap **Copy**.
-4. In the Console: **Realtime Database → Data**, and build this by hand:
-
-```
-gymTracker
-└── allowlist
-    └── <paste-your-uid-here>
-        └── name: "Sanjana"
-```
-
-Use the **+** next to `gymTracker` to add each level. The value under `name` can be
-anything — the rules only check that the uid node **exists**.
-
-5. Back in the app, tap **Check again**. Your log opens.
+2. **Create account** with your name, email and a password (6+ characters), or use
+   **Continue with Google**.
+3. Your (empty) log opens straight away.
 
 > If you had data saved on this device from before sign-in existed, the app offers
 > once to import it into your account. Accept and it's carried over.
 
-## 7. Add a friend
+## 7. Friends
 
-1. Send them the URL.
-2. They tap **Create account** and sign up.
-3. They land on "Waiting for access" and send you the ID it shows.
-4. You add `gymTracker/allowlist/<their-uid>` in the Console, exactly as in step 6.
-5. They tap **Check again**.
+Send them the URL (or the APK). They create their own account the same way.
 
-To remove someone, delete their `allowlist` node. They lose access immediately —
-their data stays at `gymTracker/users/<uid>` until you delete that too.
+> Older versions required adding each person to `gymTracker/allowlist` by hand. The
+> rules no longer check it; the node can stay or be deleted.
 
 ---
 
@@ -147,10 +129,10 @@ launch does need a connection.
 |---|---|
 | "Email/password sign-in is not enabled…" | Step 1 not done |
 | "This web address is not in the Firebase authorised-domains list yet." | Step 5 not done |
-| Stuck on **Waiting for access** | uid not in `gymTracker/allowlist`, or a typo in it. Compare character-for-character. |
+| Stuck on **Can't open your log** | The current `database.rules.json` was not published, or the account was disabled in Authentication |
 | "Can't reach the server" | Firebase SDK blocked — ad/tracker blocker, or offline on a first launch |
 | Sign-in works, app stays empty | Normal for a new account. Add exercises in **Plan** first. |
-| "Could not save: …does not have write access" | Signed in but not allowlisted |
+| "Could not save: …does not have write access" | Rules not published, or the app wrote a field the rules don't list |
 | Pages deploy fails | **Settings → Pages → Source** is not set to **GitHub Actions** |
 | Phone won't offer "Install" | Not on HTTPS, or already installed. iOS only offers it in Safari. |
 | Code changes don't appear on the phone | Close the app fully and reopen. App files are fetched network-first, so one relaunch is enough. |
@@ -168,7 +150,7 @@ too, or saves will start failing.
 
 ## Reference
 
-- Data lives at `gymTracker/users/<uid>/{schedule,logs}`
+- Data lives at `gymTracker/users/<uid>/{schedule,logs,planHistory}`
 - Logs are a keyed object (not an array), so each session is written independently —
   two devices editing at once can't overwrite each other
 - The local cache key is `gymTrackerData:<uid>`, so two people sharing a phone can't

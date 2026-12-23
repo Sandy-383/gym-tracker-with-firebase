@@ -509,7 +509,8 @@ function handleAuthChange(user) {
 }
 
 // Access is decided by the server, not here: if the rules reject the read we get
-// an error callback, which is the signal that this account is not allowlisted.
+// an error callback. Sign-up is open, so this now only happens if the rules
+// were not published or the account was disabled.
 function attachData(uid) {
     userRef = fb.db.ref('gymTracker/users/' + uid);
     dataBound = true;
