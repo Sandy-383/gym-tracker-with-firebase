@@ -418,6 +418,46 @@ function wireTheme() {
     applyTheme();
 }
 
+// ==================== UNITS SETTING ====================
+// Synced with the account (settings/units), so every device shows the same unit.
+let lastRenderedUnit = 'kg';
+function renderUnitLabels() {
+    const unit = weightUnit();
+    // Body weight fields hold converted numbers: refresh them only when the
+    // unit actually changed, so a data sync never clobbers typing in progress.
+    if (unit !== lastRenderedUnit) { lastRenderedUnit = unit; loadProfileStats(); }
+    setText('setUnitHead', unit);
+    setText('weightChartTitle', `Weight per session (${unit})`);
+    setText('profWeightUnit', unit);
+    setText('profTargetUnit', unit);
+    document.querySelectorAll('[data-unit-choice]').forEach(btn => {
+        const on = btn.dataset.unitChoice === unit;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+}
+
+function setWeightUnit(unit) {
+    if (unit !== 'kg' && unit !== 'lb') return;
+    if (weightUnit() === unit) return;
+    // An open log form holds numbers typed in the old unit; fold it rather
+    // than silently reinterpret them.
+    if (currentExerciseForLogging) closeLogForm();
+    if (!cachedData.settings) cachedData.settings = {};
+    cachedData.settings.units = unit;
+    writeCache();
+    pushUpdate({ 'settings/units': unit });
+    renderUnitLabels();
+    updateCharts();   // chart, axis and history table
+    showToast(unit === 'lb' ? 'Weights now shown in pounds' : 'Weights now shown in kilograms');
+}
+
+function wireUnits() {
+    document.querySelectorAll('[data-unit-choice]').forEach(btn =>
+        btn.addEventListener('click', () => setWeightUnit(btn.dataset.unitChoice)));
+    renderUnitLabels();
+}
+
 // ==================== SETTINGS / ABOUT ====================
 // Left empty until there is a real support inbox; the row stays hidden.
 const SUPPORT_EMAIL = '';
@@ -509,6 +549,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireNativeShell();   // no-op on the web build
     wireSettings();
     wireTheme();
+    wireUnits();
     wireOnboarding();
     setupSetsLogUI();
     initChartDefaults();
@@ -639,6 +680,7 @@ function showApp(visible) {
 let sessionAutoSet = false;
 
 function renderAll() {
+    renderUnitLabels();   // the unit arrives with the data, so labels follow it
     renderLegacyPlans();
     // Once per sign-in, so later data snapshots never overwrite a manual edit.
     if (!sessionAutoSet) { sessionAutoSet = true; autoSetSessionNumber(); }
@@ -1094,22 +1136,51 @@ function setTotal(s) {
     return ((s && s.reps) || 0) + ((s && s.drop) || 0);
 }
 
+// ----------------- Units (kg / lb) -----------------
+// Weights are always stored in kg. The account's unit setting only changes how
+// they are shown and typed, so switching units never rewrites saved data.
+const LB_PER_KG = 2.20462262;
+function weightUnit() {
+    return cachedData && cachedData.settings && cachedData.settings.units === 'lb' ? 'lb' : 'kg';
+}
+// kg -> number in the chosen unit, to one decimal ("85", "187.4"). null stays null.
+function kgToDisplay(kg) {
+    if (typeof kg !== 'number' || !isFinite(kg)) return null;
+    const v = weightUnit() === 'lb' ? kg * LB_PER_KG : kg;
+    return Math.round(v * 10) / 10;
+}
+// A number typed in the chosen unit -> kg, kept to 2 decimals.
+function displayToKg(v) {
+    return Math.round((weightUnit() === 'lb' ? v / LB_PER_KG : v) * 100) / 100;
+}
+function fmtWeight(kg) {
+    const v = kgToDisplay(kg);
+    return v == null ? '' : String(v);
+}
+function fmtWeightUnit(kg) {
+    const v = kgToDisplay(kg);
+    return v == null ? '' : `${v} ${weightUnit()}`;
+}
+
 // ----------------- Weight per set -----------------
-// Each set can carry its own kg. Typed as text so "42,5" works on keyboards
-// with a decimal comma. Returns { ok, value } where value is null when blank.
-const MAX_SET_WEIGHT = 1000;
+// Each set can carry its own weight. Typed as text so "42,5" works on keyboards
+// with a decimal comma. Input is in the chosen unit; returns { ok, value } with
+// value in kg, or null when blank.
+const MAX_SET_WEIGHT = 1000;   // kg
 function parseWeightInput(text) {
     const t = String(text == null ? '' : text).trim().replace(',', '.');
     if (!t) return { ok: true, value: null };
     if (!/^\d+(\.\d+)?$/.test(t)) return { ok: false, value: null };
     const v = parseFloat(t);
-    if (!(v > 0) || v > MAX_SET_WEIGHT) return { ok: false, value: null };
-    return { ok: true, value: Math.round(v * 100) / 100 };
+    if (!(v > 0)) return { ok: false, value: null };
+    const kg = displayToKg(v);
+    if (!(kg > 0) || kg > MAX_SET_WEIGHT) return { ok: false, value: null };
+    return { ok: true, value: kg };
 }
 
-// "12×80" / "6+2×85" / "10" (no weight on that set)
+// "12×80" / "6+2×85" / "10" (no weight on that set), in the chosen unit
 function formatSetWithWeight(s) {
-    return formatSet(s) + (s && typeof s.weight === 'number' ? '×' + s.weight : '');
+    return formatSet(s) + (s && typeof s.weight === 'number' ? '×' + fmtWeight(s.weight) : '');
 }
 
 // The heaviest set, which is what the single "weight" of a session means in
@@ -1133,6 +1204,7 @@ function repsOf(log) {
 // Body stats live in per-account localStorage (the database rules only allow
 // schedule/logs, so they are not synced across devices).
 const PROFILE_FIELDS = { height: 'profHeight', weight: 'profWeight', calories: 'profCalories', target: 'profTarget' };
+const BODY_WEIGHT_FIELDS = ['weight', 'target'];   // stored in kg, shown in the chosen unit
 
 function profileKey() {
     return currentUser ? 'gymTrackerProfile:' + currentUser.uid : null;
@@ -1144,7 +1216,9 @@ function loadProfileStats() {
     try { saved = (key && JSON.parse(localStorage.getItem(key))) || {}; } catch (err) { saved = {}; }
     Object.keys(PROFILE_FIELDS).forEach(k => {
         const el = document.getElementById(PROFILE_FIELDS[k]);
-        if (el) el.value = saved[k] != null ? saved[k] : '';
+        if (!el) return;
+        const v = saved[k];
+        el.value = v == null ? '' : (BODY_WEIGHT_FIELDS.includes(k) ? fmtWeight(v) : v);
     });
 }
 
@@ -1158,7 +1232,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = {};
         Object.keys(PROFILE_FIELDS).forEach(k => {
             const v = parseFloat(document.getElementById(PROFILE_FIELDS[k]).value);
-            if (isFinite(v) && v > 0) data[k] = v;
+            if (isFinite(v) && v > 0) data[k] = BODY_WEIGHT_FIELDS.includes(k) ? displayToKg(v) : v;
         });
         localStorage.setItem(key, JSON.stringify(data));
         setText('profileStatsStatus', 'Saved');
@@ -1622,7 +1696,8 @@ function readCache() {
         return {
             schedule: parsed.schedule || {},
             logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-            planHistory: Array.isArray(parsed.planHistory) ? parsed.planHistory : []
+            planHistory: Array.isArray(parsed.planHistory) ? parsed.planHistory : [],
+            settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}
         };
     } catch (err) {
         console.warn('Could not read local cache:', err);
@@ -1656,8 +1731,11 @@ function normalizeSchedule(schedule) {
 }
 
 function normalizeRemote(raw) {
-    const out = { schedule: {}, logs: [], planHistory: [] };
+    const out = { schedule: {}, logs: [], planHistory: [], settings: {} };
     if (!raw || typeof raw !== 'object') return out;
+
+    const st = raw.settings || {};
+    if (st.units === 'lb' || st.units === 'kg') out.settings.units = st.units;
 
     out.schedule = normalizeSchedule(raw.schedule);
 
@@ -2352,7 +2430,7 @@ function describeSets(log) {
     if (!sets.length) return repsOf(log) + ' reps';
     if (sets.some(st => st && typeof st.weight === 'number')) return sets.map(formatSetWithWeight).join(' / ');
     const text = sets.map(formatSet).join(' / ');
-    return typeof log.weight === 'number' ? `${text} @ ${log.weight} kg` : text;
+    return typeof log.weight === 'number' ? `${text} @ ${fmtWeightUnit(log.weight)}` : text;
 }
 
 let lastTimeLog = null;
@@ -2510,7 +2588,7 @@ function logExercise() {
         return;
     }
     if (invalidWeight) {
-        uiAlert(`Check set ${invalidWeight}`, `Enter the weight in kg, like 40 or 42.5 (up to ${MAX_SET_WEIGHT}).`);
+        uiAlert(`Check set ${invalidWeight}`, `Enter the weight in ${weightUnit()}, like 40 or 42.5 (up to ${fmtWeightUnit(MAX_SET_WEIGHT)}).`);
         return;
     }
 
@@ -2640,9 +2718,9 @@ function addSetLogRow(reps, weight) {
     weightInput.type = 'text';
     weightInput.inputMode = 'decimal';
     weightInput.autocomplete = 'off';
-    weightInput.placeholder = 'kg';
+    weightInput.placeholder = weightUnit();
     weightInput.className = 'set-weight';
-    weightInput.setAttribute('aria-label', `Set ${idx} weight in kg`);
+    weightInput.setAttribute('aria-label', `Set ${idx} weight in ${weightUnit()}`);
     weightInput.value = weight == null ? '' : String(weight);
     weightInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
@@ -2683,7 +2761,7 @@ function renderSetsForLog(setsArray, fallbackWeight) {
         addSetLogRow();
         return;
     }
-    setsArray.forEach(s => addSetLogRow(formatSet(s), s && typeof s.weight === 'number' ? s.weight : fallbackWeight));
+    setsArray.forEach(s => addSetLogRow(formatSet(s), fmtWeight(s && typeof s.weight === 'number' ? s.weight : fallbackWeight)));
     updateSetRowControls();
 }
 
@@ -2701,7 +2779,7 @@ function updateSetRowControls() {
         const reps = row.querySelector('.set-reps');
         if (reps) reps.setAttribute('aria-label', `Set ${i + 1} reps`);
         const kg = row.querySelector('.set-weight');
-        if (kg) kg.setAttribute('aria-label', `Set ${i + 1} weight in kg`);
+        if (kg) kg.setAttribute('aria-label', `Set ${i + 1} weight in ${weightUnit()}`);
 
         const removeBtn = row.querySelector('.set-remove');
         if (removeBtn) {
@@ -3072,7 +3150,7 @@ function updateCharts() {
     const dropData = exerciseLogs.map(dropRepsOf);
     const mainData = exerciseLogs.map((log, i) => repsOf(log) - dropData[i]);
     const hasDrops = dropData.some(n => n > 0);
-    const weightData = exerciseLogs.map(log => (typeof log.weight === 'number' ? log.weight : null));
+    const weightData = exerciseLogs.map(log => kgToDisplay(log.weight));
 
     destroyCharts();
 
@@ -3102,9 +3180,9 @@ function updateCharts() {
         type: 'line',
         data: {
             labels: labels,
-            datasets: [Object.assign({ label: 'Weight (kg)', data: weightData }, seriesStyle(cssVar('--series-2', '#4A7FB5')))]
+            datasets: [Object.assign({ label: `Weight (${weightUnit()})`, data: weightData }, seriesStyle(cssVar('--series-2', '#4A7FB5')))]
         },
-        options: lineChartOptions('Weight (kg)', false)
+        options: lineChartOptions(`Weight (${weightUnit()})`, false)
     });
 }
 
@@ -3122,7 +3200,7 @@ function renderHistoryTable() {
 
     body.innerHTML = rows.map(log => {
         const sets = (Array.isArray(log.sets) ? log.sets : []).map(formatSetWithWeight).join(' / ') || '—';
-        const weight = typeof log.weight === 'number' ? `${log.weight} kg` : '—';
+        const weight = typeof log.weight === 'number' ? fmtWeightUnit(log.weight) : '—';
         // The id rides in a data attribute rather than the handler string so a
         // key can never break the markup, same reason the exercise cards do it.
         return `

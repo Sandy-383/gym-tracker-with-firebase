@@ -389,7 +389,7 @@
                 <div class="set-row set-head" aria-hidden="true">
                     <span class="set-label">Sets</span>
                     <span class="set-col-reps">Reps</span>
-                    <span class="set-col-kg">kg</span>
+                    <span class="set-col-kg" id="setUnitHead">kg</span>
                     <span class="set-col-action"></span>
                 </div>
                 <div id="setsLogContainer"></div>
@@ -516,7 +516,7 @@
                             </figure>
                             <figure class="chart">
                                 <figcaption>
-                                    <span class="chart-title">Weight per session (kg)</span>
+                                    <span class="chart-title" id="weightChartTitle">Weight per session (kg)</span>
                                     <span class="chart-key" style="--key:var(--series-2)"></span>
                                 </figcaption>
                                 <div class="chart-canvas"><canvas id="weightChart"></canvas></div>
@@ -579,7 +579,7 @@
                             <input type="number" id="profHeight" inputmode="decimal" min="0" step="0.1">
                         </div>
                         <div class="field">
-                            <label for="profWeight">Weight (kg)</label>
+                            <label for="profWeight">Weight (<span id="profWeightUnit">kg</span>)</label>
                             <input type="number" id="profWeight" inputmode="decimal" min="0" step="0.1">
                         </div>
                         <div class="field">
@@ -587,7 +587,7 @@
                             <input type="number" id="profCalories" inputmode="numeric" min="0" step="1">
                         </div>
                         <div class="field">
-                            <label for="profTarget">Target weight (kg)</label>
+                            <label for="profTarget">Target weight (<span id="profTargetUnit">kg</span>)</label>
                             <input type="number" id="profTarget" inputmode="decimal" min="0" step="0.1">
                         </div>
                     </div>
@@ -610,6 +610,13 @@
                             <button type="button" class="view-btn" role="radio" data-theme-choice="system">System</button>
                             <button type="button" class="view-btn" role="radio" data-theme-choice="light">Light</button>
                             <button type="button" class="view-btn" role="radio" data-theme-choice="dark">Dark</button>
+                        </div>
+                    </div>
+                    <div class="settings-row">
+                        <span class="settings-label" id="unitLabel">Weight unit</span>
+                        <div class="segmented segmented-sm" role="radiogroup" aria-labelledby="unitLabel">
+                            <button type="button" class="view-btn" role="radio" data-unit-choice="kg">kg</button>
+                            <button type="button" class="view-btn" role="radio" data-unit-choice="lb">lb</button>
                         </div>
                     </div>
                     <div class="settings-row" id="appUpdateRow" hidden>

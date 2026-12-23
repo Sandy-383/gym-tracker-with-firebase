@@ -27,6 +27,11 @@
             }
           },
 
+          "settings": {
+            "units": { ".validate": "newData.val() === 'kg' || newData.val() === 'lb'" },
+            "$other": { ".validate": false }
+          },
+
           "planHistory": {
             "$planId": {
               ".validate": "newData.hasChildren(['name', 'savedAt'])",
