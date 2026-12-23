@@ -648,6 +648,22 @@
     <!-- Transient hint, currently only used by the hardware back handler. -->
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+    <!-- In-app dialog: replaces the browser's alert / confirm / prompt boxes. -->
+    <div class="sheet-backdrop dialog-backdrop" id="appDialog" hidden>
+        <form class="sheet dialog" role="alertdialog" aria-modal="true" aria-labelledby="appDialogTitle" aria-describedby="appDialogMessage" novalidate>
+            <h3 class="dialog-title" id="appDialogTitle"></h3>
+            <p class="dialog-message" id="appDialogMessage"></p>
+            <div class="field" id="appDialogField" hidden>
+                <label for="appDialogInput" id="appDialogLabel"></label>
+                <input type="text" id="appDialogInput" autocomplete="off">
+            </div>
+            <div class="dialog-actions">
+                <button type="button" class="btn btn-ghost" id="appDialogCancel">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="appDialogOk">OK</button>
+            </div>
+        </form>
+    </div>
+
     <!-- ==================== BOTTOM NAVIGATION (mobile) ==================== -->
     <nav class="bottom-nav" aria-label="Sections">
         <button type="button" class="bottom-nav-btn active" data-tab="home" onclick="switchTab('home')">

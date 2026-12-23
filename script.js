@@ -105,6 +105,79 @@ function capPlugin(name) {
     return (cap && cap.Plugins && cap.Plugins[name]) || null;
 }
 
+// ==================== IN-APP DIALOGS ====================
+// One themed dialog for everything the browser's alert/confirm/prompt did, so
+// the app never shows a grey browser box. Each call returns a Promise:
+//   uiAlert   -> resolves when dismissed
+//   uiConfirm -> true / false
+//   uiPrompt  -> the text, or null when cancelled
+let dialogResolve = null;
+
+function uiDialog(opts) {
+    const o = Object.assign({ title: '', message: '', okLabel: 'OK', cancelLabel: 'Cancel', danger: false, input: null, alertOnly: false }, opts);
+    const root = document.getElementById('appDialog');
+    if (!root) return Promise.resolve(o.input ? null : o.alertOnly ? undefined : false);
+    if (dialogResolve) closeDialog(o.input ? null : false);   // never stack two
+
+    const okBtn = document.getElementById('appDialogOk');
+    const cancelBtn = document.getElementById('appDialogCancel');
+    const field = document.getElementById('appDialogField');
+    const input = document.getElementById('appDialogInput');
+
+    setText('appDialogTitle', o.title);
+    setText('appDialogMessage', o.message);
+    document.getElementById('appDialogMessage').hidden = !o.message;
+    okBtn.textContent = o.okLabel;
+    okBtn.className = 'btn ' + (o.danger ? 'btn-danger' : 'btn-primary');
+    cancelBtn.textContent = o.cancelLabel;
+    cancelBtn.hidden = o.alertOnly;
+    field.hidden = !o.input;
+    if (o.input) {
+        setText('appDialogLabel', o.input.label || '');
+        input.value = o.input.value || '';
+        input.placeholder = o.input.placeholder || '';
+        input.type = o.input.type || 'text';
+        input.autocomplete = o.input.autocomplete || 'off';
+    }
+
+    root.hidden = false;
+    root.dataset.kind = o.input ? 'prompt' : o.alertOnly ? 'alert' : 'confirm';
+    setTimeout(() => (o.input ? input : okBtn).focus(), 30);
+    return new Promise(resolve => { dialogResolve = resolve; });
+}
+
+function closeDialog(result) {
+    const root = document.getElementById('appDialog');
+    if (root) root.hidden = true;
+    const resolve = dialogResolve;
+    dialogResolve = null;
+    if (resolve) resolve(result);
+}
+
+function cancelDialog() {
+    const kind = document.getElementById('appDialog').dataset.kind;
+    closeDialog(kind === 'prompt' ? null : kind === 'alert' ? undefined : false);
+}
+
+function uiAlert(title, message, okLabel) {
+    return uiDialog({ title, message, okLabel: okLabel || 'OK', alertOnly: true });
+}
+function uiConfirm(opts) { return uiDialog(opts); }
+function uiPrompt(opts) { return uiDialog(opts); }
+
+function wireDialog() {
+    const root = document.getElementById('appDialog');
+    if (!root) return;
+    root.querySelector('form').addEventListener('submit', e => {
+        e.preventDefault();
+        const kind = root.dataset.kind;
+        closeDialog(kind === 'prompt' ? document.getElementById('appDialogInput').value : kind === 'alert' ? undefined : true);
+    });
+    document.getElementById('appDialogCancel').addEventListener('click', cancelDialog);
+    root.addEventListener('click', e => { if (e.target === root) cancelDialog(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !root.hidden) cancelDialog(); });
+}
+
 let toastTimer = null;
 function showToast(message, ms) {
     const el = document.getElementById('toast');
@@ -127,6 +200,9 @@ function wireHardwareBack() {
 
     CapApp.addListener('backButton', () => {
         // Most-nested surface first.
+        const appDialog = document.getElementById('appDialog');
+        if (appDialog && !appDialog.hidden) { cancelDialog(); return; }
+
         const calPopover = document.getElementById('calPopover');
         if (calPopover && !calPopover.hidden) { closeCalendar(false); return; }
 
@@ -298,6 +374,7 @@ function dismissAppUpdate() {
 
 document.addEventListener('DOMContentLoaded', () => {
     // Everything here is data-independent, so it is safe before sign-in.
+    wireDialog();
     wireAuthUI();
     wireDashboardInputs();
     wireSheetUI();
@@ -1266,9 +1343,9 @@ function pushUpdate(updates) {
         console.error('Save rejected:', err);
         const code = (err && err.code) || '';
         if (String(code).toUpperCase().indexOf('PERMISSION') !== -1) {
-            alert('Could not save: this account does not have write access yet.');
+            uiAlert('Could not save', 'This account does not have access yet.');
         } else {
-            alert('Could not save: ' + ((err && err.message) || code || 'unknown error'));
+            uiAlert('Could not save', (err && err.message) || code || 'Something went wrong. Try again.');
         }
     });
 }
@@ -1283,7 +1360,7 @@ function saveScheduleDay(dayNumber, exercises) {
 }
 
 // One-time offer to carry over data written before sign-in existed.
-function maybeImportLegacyData(remoteRaw) {
+async function maybeImportLegacyData(remoteRaw) {
     if (legacyChecked) return;
     legacyChecked = true;
 
@@ -1300,11 +1377,13 @@ function maybeImportLegacyData(remoteRaw) {
     const logs = (legacy && Array.isArray(legacy.logs)) ? legacy.logs : [];
     if (!days.length && !logs.length) { localStorage.removeItem(LEGACY_STORAGE_KEY); return; }
 
-    const ok = confirm(
-        'Found data saved on this device from before sign-in was added '
-        + '(' + days.length + ' training day(s), ' + logs.length + ' session(s)).\n\n'
-        + 'Import it into this account?'
-    );
+    const ok = await uiConfirm({
+        title: 'Import earlier data?',
+        message: 'Found data saved on this device from before sign-in was added ('
+            + days.length + ' training day(s), ' + logs.length + ' session(s)). Import it into this account?',
+        okLabel: 'Import',
+        cancelLabel: 'Not now'
+    });
     if (!ok) { localStorage.removeItem(LEGACY_STORAGE_KEY); return; }
 
     const updates = {};
@@ -1398,40 +1477,61 @@ function refreshPlanViews() {
     renderLegacyPlans();
 }
 
-function startNewPlan() {
+async function startNewPlan() {
     const count = planExerciseCount(getScheduleData());
     if (!count) {
-        alert('Your plan is empty, so there is nothing to save yet. Add exercises to start your new plan.');
+        uiAlert('Nothing to save yet', 'Your plan is empty. Add exercises to start your new plan.');
         return;
     }
     const today = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    const name = prompt('Name for the plan you are leaving (it will be kept under Profile → Legacy plans):', `Plan until ${today}`);
+    const name = await uiPrompt({
+        title: 'Start a new plan',
+        message: 'Your current plan will be kept under Profile → Legacy plans.',
+        input: { label: 'Name for the plan you are leaving', value: `Plan until ${today}` },
+        okLabel: 'Save plan'
+    });
     if (name === null) return;   // cancelled
 
     archiveCurrentPlan(name.trim() || `Plan until ${today}`);
 
-    if (confirm('Saved to Legacy plans.\n\nClear the plan now so you can build the new one?\n(Cancel keeps the current exercises as a starting point.)')) {
-        replaceSchedule({});
-    }
+    const clear = await uiConfirm({
+        title: 'Saved to Legacy plans',
+        message: 'Clear the plan now so you can build the new one, or keep the current exercises as a starting point?',
+        okLabel: 'Clear the plan',
+        cancelLabel: 'Keep exercises'
+    });
+    if (clear) replaceSchedule({});
     refreshPlanViews();
+    showToast('Plan saved to Legacy plans');
 }
 
-function restoreLegacyPlan(id) {
+async function restoreLegacyPlan(id) {
     const plan = getPlanHistory().find(p => p.id === id);
     if (!plan) return;
-    if (!confirm(`Make "${plan.name}" your current plan?\n\nYour current plan will be saved to Legacy plans first.`)) return;
+    const ok = await uiConfirm({
+        title: `Restore "${plan.name}"?`,
+        message: 'It becomes your current plan. Your current plan is saved to Legacy plans first.',
+        okLabel: 'Restore'
+    });
+    if (!ok) return;
 
     const today = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     archiveCurrentPlan(`Before restoring "${plan.name}" · ${today}`);
     replaceSchedule(JSON.parse(JSON.stringify(plan.schedule)));
     refreshPlanViews();
-    alert(`"${plan.name}" is now your current plan.`);
+    showToast(`"${plan.name}" is now your current plan`);
 }
 
-function deleteLegacyPlan(id) {
+async function deleteLegacyPlan(id) {
     const plan = getPlanHistory().find(p => p.id === id);
     if (!plan) return;
-    if (!confirm(`Delete "${plan.name}" from Legacy plans? This cannot be undone.`)) return;
+    const ok = await uiConfirm({
+        title: `Delete "${plan.name}"?`,
+        message: 'It will be removed from Legacy plans. This cannot be undone.',
+        okLabel: 'Delete',
+        danger: true
+    });
+    if (!ok) return;
     cachedData.planHistory = getPlanHistory().filter(p => p.id !== id);
     writeCache();
     pushUpdate({ ['planHistory/' + id]: null });
@@ -1533,7 +1633,7 @@ function addExerciseToDay() {
     const exerciseName = input.value.trim();
 
     if (!exerciseName) {
-        alert('Please enter an exercise name');
+        uiAlert('Name needed', 'Enter an exercise name first.');
         return;
     }
 
@@ -1777,16 +1877,20 @@ function loadLogIntoForm(date, exerciseName, sessionNumber) {
 // rewrite of the list, so it cannot disturb a sibling session. Note this needs
 // no database-rules change: RTDB skips .validate when newData is null, so the
 // logs/$logId shape rule does not reject a removal.
-function deleteLogById(logId) {
+async function deleteLogById(logId) {
+    const found = cachedData.logs.find(log => log.id === logId);
+    if (!found) return false;
+
+    const confirmed = await uiConfirm({
+        title: `Delete ${found.exercise}, ${formatDate(found.date)}?`,
+        message: 'It will be removed from your totals, charts and history. This cannot be undone.',
+        okLabel: 'Delete',
+        danger: true
+    });
+    if (!confirmed) return false;
     const index = cachedData.logs.findIndex(log => log.id === logId);
     if (index === -1) return false;
-
     const log = cachedData.logs[index];
-    const confirmed = confirm(
-        `Delete the logged session for ${log.exercise} on ${formatDate(log.date)}?\n\n`
-        + 'It will be removed from your totals, charts and history. This cannot be undone.'
-    );
-    if (!confirmed) return false;
 
     cachedData.logs.splice(index, 1);
     writeCache();
@@ -1880,12 +1984,12 @@ function logExercise() {
     });
 
     if (invalidSet) {
-        alert(`Set ${invalidSet} should be a number like 10, or a drop set like 6+2.`);
+        uiAlert(`Check set ${invalidSet}`, 'Enter reps as a number like 10, or a drop set like 6+2.');
         return;
     }
 
     if (sets.length === 0) {
-        alert('Please add at least one set with valid reps');
+        uiAlert('No sets yet', 'Add at least one set with reps before saving.');
         return;
     }
 
