@@ -669,10 +669,12 @@ function wireAuthUI() {
     const signUp = document.getElementById('gateSignUp');
     if (signUp) signUp.addEventListener('submit', e => {
         e.preventDefault();
+        const name = cleanDisplayName(document.getElementById('signUpName').value);
         const email = document.getElementById('signUpEmail').value.trim();
         const password = document.getElementById('signUpPassword').value;
         const confirmPassword = document.getElementById('signUpConfirm').value;
 
+        if (!name) return showFieldError('signUpError', 'Enter your name.');
         if (!email) return showFieldError('signUpError', 'Enter your email.');
         if (password.length < 6) return showFieldError('signUpError', 'Use at least 6 characters.');
         if (password !== confirmPassword) return showFieldError('signUpError', 'Those passwords do not match.');
@@ -680,6 +682,14 @@ function wireAuthUI() {
         showFieldError('signUpError', '');
         busy('signUpBtn', true, 'Creating…');
         fb.auth.createUserWithEmailAndPassword(email, password)
+            .then(cred => {
+                // The account exists at this point; a failure here only loses the
+                // name, which can be set again from Profile, so it is not fatal.
+                if (!name || !cred || !cred.user) return;
+                return cred.user.updateProfile({ displayName: name })
+                    .then(() => { if (currentUser) renderGreeting(); })
+                    .catch(err => console.warn('Could not save name:', err && err.code));
+            })
             .catch(err => showFieldError('signUpError', authMessage(err)))
             .finally(() => busy('signUpBtn', false, 'Create account'));
     });
@@ -706,6 +716,9 @@ function wireAuthUI() {
 
     const profileSignOutBtn = document.getElementById('profileSignOutBtn');
     if (profileSignOutBtn) profileSignOutBtn.addEventListener('click', signOutEverywhere);
+
+    const editNameBtn = document.getElementById('editNameBtn');
+    if (editNameBtn) editNameBtn.addEventListener('click', editDisplayName);
 
     const recheck = document.getElementById('recheckBtn');
     if (recheck) recheck.addEventListener('click', () => {
@@ -1020,9 +1033,7 @@ function wireCalendar() {
     });
 }
 
-// Derives a display name from the account email (e.g. "sandy.k92@x.com" -> "Sandy").
-// There is no separate profile/display-name field in the data model, so this
-// is real derived data, not a fabricated one.
+// Fallback when the account has no display name yet (e.g. "sandy.k92@x.com" -> "Sandy").
 function greetingNameFromEmail(email) {
     if (!email) return 'there';
     const local = email.split('@')[0] || '';
@@ -1030,11 +1041,74 @@ function greetingNameFromEmail(email) {
     return token.charAt(0).toUpperCase() + token.slice(1);
 }
 
+// The name lives on the Firebase Auth account itself (set at sign-up, by
+// Google, or from "Edit name"), so it follows the user to every device and
+// needs no database rule.
+const DISPLAY_NAME_MAX = 60;
+function displayNameOf(user) {
+    const set = user && (user.displayName || '').trim();
+    return set || greetingNameFromEmail(user && user.email);
+}
+function firstNameOf(user) {
+    return displayNameOf(user).split(/\s+/)[0];
+}
+
+// Google photo when there is one, otherwise the initial. Only rebuilt when the
+// inputs change, because renderGreeting runs on every data snapshot.
+function renderAvatar(id, name, photoURL) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const initial = (name || '?').charAt(0).toUpperCase();
+    const key = (photoURL || '') + '|' + initial;
+    if (el.dataset.avatarKey === key) return;
+    el.dataset.avatarKey = key;
+    el.textContent = initial;
+    if (!photoURL) return;
+    const img = new Image();
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';   // Google photo URLs can refuse hotlinked referrers
+    img.decoding = 'async';
+    img.onload = () => { if (el.dataset.avatarKey === key) { el.textContent = ''; el.appendChild(img); } };
+    img.src = photoURL;                   // on error the initial simply stays
+}
+
+// Collapses whitespace and caps the length; returns '' when nothing usable is left.
+function cleanDisplayName(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, DISPLAY_NAME_MAX);
+}
+
+async function editDisplayName() {
+    if (!currentUser) return;
+    const current = (currentUser.displayName || '').trim();
+    const raw = await uiPrompt({
+        title: 'Your name',
+        message: 'Shown on Home and in your profile.',
+        input: { label: 'Name', value: current || displayNameOf(currentUser), autocomplete: 'name' },
+        okLabel: 'Save name'
+    });
+    if (raw === null) return;
+    const name = cleanDisplayName(raw);
+    if (!name) return uiAlert('Name not saved', 'Enter at least one letter for your name.');
+    if (name === current) return;
+    try {
+        await currentUser.updateProfile({ displayName: name });
+        renderGreeting();
+        showToast('Name updated');
+    } catch (err) {
+        console.warn('updateProfile failed:', err && err.code);
+        uiAlert('Name not saved', "Couldn't reach the server. Check your connection and try again.");
+    }
+}
+
 function renderGreeting() {
-    const name = greetingNameFromEmail(currentUser && currentUser.email);
+    const name = firstNameOf(currentUser);
+    const full = displayNameOf(currentUser);
+    const photo = currentUser && currentUser.photoURL;
     setText('greetingHi', `Hi ${name} \u{1F44B}`);
-    setText('greetingAvatar', name.charAt(0).toUpperCase());
-    setText('profileAvatar', name.charAt(0).toUpperCase());
+    renderAvatar('greetingAvatar', name, photo);
+    renderAvatar('profileAvatar', name, photo);
+    setText('profileName', full);
+    setText('profileEmail', (currentUser && currentUser.email) || 'Signed in');
 
     const streak = trainingStreakWeeks(getLogsData());
     setText('greetingSub', streak

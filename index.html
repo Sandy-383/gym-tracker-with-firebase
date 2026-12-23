@@ -140,6 +140,10 @@
                 <h1 class="gate-title">Create account</h1>
                 <p class="gate-sub">After signing up, the owner has to add you before your log opens.</p>
                 <div class="field">
+                    <label for="signUpName">Your name</label>
+                    <input type="text" id="signUpName" autocomplete="name" autocapitalize="words" maxlength="60" required>
+                </div>
+                <div class="field">
                     <label for="signUpEmail">Email</label>
                     <input type="email" id="signUpEmail" autocomplete="email" inputmode="email"
                            autocapitalize="none" spellcheck="false" required>
@@ -542,11 +546,12 @@
 
             <section class="card">
                 <div class="card-body" style="display:flex; align-items:center; gap:14px">
-                    <div class="greeting-avatar" id="profileAvatar" aria-hidden="true">?</div>
-                    <div style="min-width:0">
-                        <p style="font-weight:650; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" id="profileEmail">—</p>
-                        <p class="card-hint">Signed in</p>
+                    <div class="greeting-avatar avatar-lg" id="profileAvatar" aria-hidden="true">?</div>
+                    <div style="min-width:0; flex:1">
+                        <p class="profile-name" id="profileName">—</p>
+                        <p class="card-hint profile-email" id="profileEmail">—</p>
                     </div>
+                    <button type="button" class="btn btn-ghost btn-sm" id="editNameBtn">Edit name</button>
                 </div>
             </section>
 
