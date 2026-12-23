@@ -1306,6 +1306,11 @@ select {
 .dialog .field { margin-bottom: 16px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .dialog [hidden], .dialog-actions .btn[hidden] { display: none; }
+.danger-zone { margin-top: 18px; }
+.danger-title { font-size: 15px; font-weight: 650; color: var(--bad); margin-bottom: 4px; }
+.danger-zone .btn-block { margin-top: 14px; }
+.btn-danger-outline { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.btn-danger-outline:hover { background: color-mix(in srgb, var(--bad) 9%, transparent); }
 .btn-danger { background: var(--bad); color: #fff; }
 .btn-danger:hover { background: color-mix(in srgb, var(--bad) 88%, black 12%); }
 .sheet-actions .btn-block { margin-top: 0; }

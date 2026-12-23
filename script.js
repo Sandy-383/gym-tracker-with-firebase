@@ -688,6 +688,128 @@ function signOutEverywhere() {
     return fb.auth && fb.auth.signOut();
 }
 
+// ==================== DELETE ACCOUNT ====================
+// Firebase only lets an account delete itself shortly after signing in, so the
+// user always confirms who they are first. That also means nothing is deleted
+// unless the final step can succeed.
+const DELETE_ERRORS = {
+    'auth/user-mismatch': 'Choose the same Google account you are signed in with.',
+    'auth/requires-recent-login': 'For your security, sign out, sign back in, then delete your account.',
+    'auth/popup-closed-by-user': null,
+    'auth/cancelled-popup-request': null,
+    'cancelled': null
+};
+
+function deleteErrorMessage(err) {
+    const code = err && err.code;
+    if (code in DELETE_ERRORS) return DELETE_ERRORS[code];
+    if (/cancel/i.test(String((err && (err.message || code)) || ''))) return null;   // backed out of the native picker
+    return AUTH_ERRORS[code] || 'Something went wrong. Check your connection and try again.';
+}
+
+async function reauthenticateForDelete(user) {
+    const providers = (user.providerData || []).map(p => p && p.providerId);
+    if (providers.includes('password')) {
+        const password = await uiPrompt({
+            title: "Confirm it's you",
+            message: 'Enter the password for ' + (user.email || 'your account') + '.',
+            input: { label: 'Password', type: 'password', autocomplete: 'current-password' },
+            okLabel: 'Continue',
+            danger: true
+        });
+        if (password === null) throw { code: 'cancelled' };
+        return user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, password));
+    }
+    if (providers.includes('google.com')) {
+        if (isNativeAndroidApp()) {
+            const plugin = capPlugin('FirebaseAuthentication');
+            if (!plugin) throw { code: 'auth/operation-not-supported-in-this-environment' };
+            const result = await plugin.signInWithGoogle();
+            const idToken = result && result.credential && result.credential.idToken;
+            if (!idToken) throw { code: 'auth/missing-id-token' };
+            return user.reauthenticateWithCredential(firebase.auth.GoogleAuthProvider.credential(idToken));
+        }
+        return user.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
+    }
+    // Any other provider: user.delete() itself reports if a fresh sign-in is needed.
+}
+
+// Everything this app keeps on the device for one account ends in ":<uid>".
+function clearLocalDataFor(uid) {
+    const suffix = ':' + uid;
+    const doomed = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('gymTracker') && key.endsWith(suffix)) doomed.push(key);
+    }
+    doomed.forEach(key => localStorage.removeItem(key));
+}
+
+function setDeleteBusy(on) {
+    const btn = document.getElementById('deleteAccountBtn');
+    if (btn) { btn.disabled = on; btn.setAttribute('aria-busy', on ? 'true' : 'false'); }
+}
+
+async function deleteAccount() {
+    const user = currentUser;
+    if (!user || !fb.ready) return;
+    if (!navigator.onLine) {
+        return uiAlert("You're offline", 'Connect to the internet to delete your account.');
+    }
+
+    const typed = await uiPrompt({
+        title: 'Delete your account?',
+        message: 'Your sign-in, plans, legacy plans and every logged workout will be permanently deleted. Type DELETE to confirm.',
+        input: { label: 'Type DELETE', autocomplete: 'off' },
+        okLabel: 'Delete account',
+        danger: true
+    });
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== 'DELETE') {
+        return uiAlert('Account not deleted', 'Type DELETE in capitals to confirm.');
+    }
+
+    setDeleteBusy(true);
+    try {
+        await reauthenticateForDelete(user);
+    } catch (err) {
+        setDeleteBusy(false);
+        const msg = deleteErrorMessage(err);
+        if (msg) uiAlert('Account not deleted', msg);
+        return;
+    }
+
+    const uid = user.uid;
+    detachData();
+    try {
+        await fb.db.ref('gymTracker/users/' + uid).remove();
+    } catch (err) {
+        // An account the rules never let in has no data to remove.
+        if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) {
+            console.warn('[delete] data removal failed', err);
+            attachData(uid);
+            setDeleteBusy(false);
+            return uiAlert('Account not deleted', 'Your data could not be removed. Check your connection and try again.');
+        }
+    }
+
+    try {
+        await user.delete();
+    } catch (err) {
+        console.warn('[delete] auth deletion failed', err);
+        attachData(uid);
+        setDeleteBusy(false);
+        return uiAlert('Sign-in not removed',
+            'Your training data was deleted, but your sign-in could not be removed. ' + (deleteErrorMessage(err) || 'Try again.'));
+    }
+
+    clearLocalDataFor(uid);
+    const plugin = isNativeAndroidApp() && capPlugin('FirebaseAuthentication');
+    if (plugin && plugin.signOut) plugin.signOut().catch(() => {});
+    setDeleteBusy(false);
+    uiAlert('Account deleted', 'Your account and all of your training data have been removed.');
+}
+
 function wireGoogleSignIn() {
     const buttons = document.querySelectorAll('[data-google-signin]');
     if (isNativeAndroidApp()) {
@@ -794,6 +916,9 @@ function wireAuthUI() {
 
     const editNameBtn = document.getElementById('editNameBtn');
     if (editNameBtn) editNameBtn.addEventListener('click', editDisplayName);
+
+    const deleteAccountBtn = document.getElementById('deleteAccountBtn');
+    if (deleteAccountBtn) deleteAccountBtn.addEventListener('click', deleteAccount);
 
     const recheck = document.getElementById('recheckBtn');
     if (recheck) recheck.addEventListener('click', () => {
