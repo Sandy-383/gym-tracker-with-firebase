@@ -1044,6 +1044,23 @@ select {
 .log-form h4 { font-size: 13.5px; font-weight: 650; color: var(--ink); }
 .log-form .field { margin-bottom: 12px; }
 
+/* First-run starter plans */
+.template-list { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 12px; }
+.template-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; text-align: left; font: inherit; color: var(--ink);
+    background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.template-card:hover { border-color: var(--accent); background: var(--accent-wash); }
+.template-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.template-card:disabled { opacity: 0.6; cursor: progress; }
+.template-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.template-name { font-size: 15px; font-weight: 650; }
+.template-meta { font-size: 12.5px; color: var(--ink-muted); }
+.template-card .icon { width: 18px; height: 18px; color: var(--ink-muted); flex: none; }
+
 /* "Last time" hint under the exercise name in the log form */
 .last-time {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;

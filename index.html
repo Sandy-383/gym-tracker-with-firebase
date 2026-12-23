@@ -701,6 +701,21 @@
         </div>
     </div>
 
+    <!-- First run: pick a starter plan (script.js maybeShowOnboarding) -->
+    <div class="sheet-backdrop" id="onboardSheet" hidden>
+        <div class="sheet onboard" role="dialog" aria-modal="true" aria-labelledby="onboardTitle">
+            <div class="sheet-grabber"></div>
+            <div class="sheet-head">
+                <div>
+                    <h3 id="onboardTitle">Welcome</h3>
+                    <p class="card-hint">Pick a starting plan. You can add or remove exercises any time in Plan.</p>
+                </div>
+            </div>
+            <div class="template-list" id="templateList"></div>
+            <button type="button" class="btn btn-ghost btn-block" id="onboardEmptyBtn">Start with an empty plan</button>
+        </div>
+    </div>
+
     <!-- Transient hint, currently only used by the hardware back handler. -->
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 

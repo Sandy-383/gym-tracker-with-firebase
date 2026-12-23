@@ -75,6 +75,7 @@ let userRef = null;          // db.ref('gymTracker/users/<uid>')
 let dataBound = false;       // a value listener is attached
 let firstSnapshot = false;   // server state has arrived at least once
 let legacyChecked = false;   // pre-auth local data already offered for import
+let onboardingChecked = false;   // first-run starter plan already considered this sign-in
 
 const LEGACY_STORAGE_KEY = 'gymTrackerData';
 const BOOT_TIMEOUT_MS = 9000;
@@ -211,6 +212,9 @@ function wireHardwareBack() {
 
         const addSheet = document.getElementById('addExerciseSheet');
         if (addSheet && !addSheet.hidden) { closeAddExerciseSheet(); return; }
+
+        const onboardSheet = document.getElementById('onboardSheet');
+        if (onboardSheet && !onboardSheet.hidden) { closeOnboarding(); return; }
 
         const logForm = document.getElementById('logForm');
         if (logForm && !logForm.hidden) {
@@ -505,6 +509,7 @@ document.addEventListener('DOMContentLoaded', () => {
     wireNativeShell();   // no-op on the web build
     wireSettings();
     wireTheme();
+    wireOnboarding();
     setupSetsLogUI();
     initChartDefaults();
     setTodayDate();
@@ -578,6 +583,7 @@ function attachData(uid) {
         renderAll();
 
         maybeImportLegacyData(raw);
+        maybeShowOnboarding(raw);
     }, error => {
         clearBootTimeout();
         console.warn('Read rejected:', error && error.code);
@@ -598,6 +604,7 @@ function detachData() {
     dataBound = false;
     firstSnapshot = false;
     legacyChecked = false;
+    onboardingChecked = false;
     clearBootTimeout();
 }
 
@@ -1779,6 +1786,115 @@ function sanitizeLog(log) {
     const weight = top != null ? top : parseFloat(log.weight);
     if (!isNaN(weight) && weight != null) clean.weight = weight;
     return clean;
+}
+
+// ==================== FIRST RUN: STARTER PLANS ====================
+// A brand-new account opens on an empty plan, which gives nothing to tap.
+// Offered once per account, and only when the server copy is truly empty,
+// so an existing user on a new phone never sees it.
+const STARTER_PLANS = [
+    {
+        id: 'ppl', name: 'Push / Pull / Legs', meta: '3 days · chest & shoulders, back, legs',
+        days: [
+            ['Bench press', 'Overhead press', 'Incline dumbbell press', 'Lateral raise', 'Triceps pushdown'],
+            ['Deadlift', 'Lat pulldown', 'Barbell row', 'Face pull', 'Biceps curl'],
+            ['Squat', 'Leg press', 'Romanian deadlift', 'Leg curl', 'Calf raise']
+        ]
+    },
+    {
+        id: 'ul', name: 'Upper / Lower', meta: '4 days · upper and lower body, twice a week',
+        days: [
+            ['Bench press', 'Barbell row', 'Overhead press', 'Lat pulldown', 'Biceps curl', 'Triceps pushdown'],
+            ['Squat', 'Romanian deadlift', 'Leg press', 'Leg curl', 'Calf raise'],
+            ['Incline dumbbell press', 'Seated cable row', 'Dumbbell shoulder press', 'Pull-up', 'Hammer curl', 'Overhead triceps extension'],
+            ['Deadlift', 'Bulgarian split squat', 'Leg extension', 'Leg curl', 'Calf raise']
+        ]
+    },
+    {
+        id: 'fb', name: 'Full body', meta: '3 days · every muscle group each session',
+        days: [
+            ['Squat', 'Bench press', 'Barbell row', 'Hanging leg raise'],
+            ['Deadlift', 'Overhead press', 'Lat pulldown', 'Walking lunge'],
+            ['Leg press', 'Incline dumbbell press', 'Seated cable row', 'Dumbbell curl']
+        ]
+    }
+];
+
+function onboardingKey() {
+    return currentUser ? 'gymTrackerOnboarded:' + currentUser.uid : null;
+}
+
+function isEmptyAccount(raw) {
+    if (!raw) return true;
+    const has = v => v && typeof v === 'object' && Object.keys(v).length > 0;
+    return !has(raw.schedule) && !has(raw.logs) && !has(raw.planHistory);
+}
+
+function maybeShowOnboarding(raw) {
+    if (onboardingChecked) return;
+    onboardingChecked = true;
+    const key = onboardingKey();
+    if (!key || !isEmptyAccount(raw)) return;
+    if (localStorage.getItem(LEGACY_STORAGE_KEY)) return;   // the old-data import offer goes first
+    try { if (localStorage.getItem(key)) return; } catch (e) { return; }
+    openOnboarding();
+}
+
+function openOnboarding() {
+    const sheet = document.getElementById('onboardSheet');
+    const list = document.getElementById('templateList');
+    if (!sheet || !list) return;
+    setText('onboardTitle', 'Welcome, ' + firstNameOf(currentUser));
+    list.innerHTML = STARTER_PLANS.map(p => `
+        <button type="button" class="template-card" data-template="${esc(p.id)}">
+            <span class="template-copy">
+                <span class="template-name">${esc(p.name)}</span>
+                <span class="template-meta">${esc(p.meta)}</span>
+            </span>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+        </button>`).join('');
+    sheet.hidden = false;
+}
+
+function closeOnboarding() {
+    const sheet = document.getElementById('onboardSheet');
+    if (sheet) sheet.hidden = true;
+    const key = onboardingKey();
+    try { if (key) localStorage.setItem(key, '1'); } catch (e) { /* storage blocked */ }
+}
+
+function applyStarterPlan(templateId) {
+    const plan = STARTER_PLANS.find(p => p.id === templateId);
+    if (!plan) return;
+    // Built here rather than stored: every exercise gets its own id, like one
+    // added by hand, and the days line up with Day 1, Day 2, ...
+    const base = Date.now();
+    const schedule = {};
+    plan.days.forEach((names, i) => {
+        schedule['day' + (i + 1)] = names.map((name, j) => ({ name, id: base + i * 100 + j }));
+    });
+    closeOnboarding();
+    replaceSchedule(schedule);
+    refreshPlanViews();
+    selectDay(1);
+    switchTab('planner');
+    showToast(`${plan.name} is ready. Add or remove exercises any time.`, 3500);
+}
+
+function wireOnboarding() {
+    const sheet = document.getElementById('onboardSheet');
+    if (!sheet) return;
+    sheet.addEventListener('click', e => {
+        const card = e.target.closest('[data-template]');
+        if (card) return applyStarterPlan(card.dataset.template);
+        if (e.target === sheet) closeOnboarding();   // tap outside = skip
+    });
+    const empty = document.getElementById('onboardEmptyBtn');
+    if (empty) empty.addEventListener('click', () => {
+        closeOnboarding();
+        switchTab('planner');
+        showToast('Add your first exercise with "Add Exercise".', 3500);
+    });
 }
 
 // ==================== LEGACY PLANS ====================
