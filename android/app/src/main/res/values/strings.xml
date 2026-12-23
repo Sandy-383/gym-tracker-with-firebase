@@ -4,6 +4,4 @@
     <string name="title_activity_main">Gym Tracker</string>
     <string name="package_name">com.gymtracker.app</string>
     <string name="custom_url_scheme">com.gymtracker.app</string>
-    <!-- Shown by Health Connect when someone taps "privacy policy" on the steps permission screen. -->
-    <string name="privacy_policy_url">https://sandy-383.github.io/gym-tracker-with-firebase/privacy.html</string>
 </resources>

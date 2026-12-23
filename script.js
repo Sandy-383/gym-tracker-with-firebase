@@ -84,7 +84,7 @@ const BOOT_TIMEOUT_MS = 9000;
 // sideloaded Android APK has no store, so it checks a small Firebase node instead.
 // `window.androidBridge` is injected directly by Capacitor's native Android code
 // (unconditionally, with no plugin needed), so it's a reliable native-vs-web check.
-const APP_VERSION_CODE = 4; // Keep in sync with android/app/build.gradle's versionCode.
+const APP_VERSION_CODE = 5; // Keep in sync with android/app/build.gradle's versionCode.
 const UPDATE_DISMISSED_KEY = 'gymTrackerUpdateDismissed';
 let pendingUpdate = null; // { apkUrl, versionCode }
 
@@ -172,127 +172,15 @@ function wireNativeShell() {
     }
 
     wireHardwareBack();
-    wireSteps();
 
-    // Coming back to the app (from Health Connect, or after hours in the
-    // background) re-reads steps and re-checks for an update — a cold start is
-    // no longer the only moment an update prompt can appear.
+    // Coming back to the app after time in the background re-checks for an
+    // update, so a cold start is not the only moment the prompt can appear.
     const CapApp = capPlugin('App');
     if (CapApp && CapApp.addListener) {
         CapApp.addListener('resume', () => {
-            refreshSteps();
             checkForAppUpdate();
         });
     }
-}
-
-// ==================== STEPS (Health Connect) ====================
-// Reads the daily step totals Android already records — from the phone's own
-// motion sensor via Samsung Health / Google Fit / Android itself, or from a
-// synced watch or Fitbit. Read-only; nothing is stored in Firebase.
-const STEPS_PERMISSION = 'READ_STEPS';
-
-function healthPlugin() {
-    return isNativeAndroidApp() ? capPlugin('HealthPlugin') : null;
-}
-
-function showStepsConnect(message, buttonLabel, onClick) {
-    const box = document.getElementById('stepsConnect');
-    const btn = document.getElementById('stepsConnectBtn');
-    setText('stepsConnectText', message);
-    btn.textContent = buttonLabel;
-    btn.onclick = onClick;
-    box.hidden = false;
-    document.getElementById('stepsRefreshBtn').hidden = true;
-    setText('stepsToday', '—');
-    document.getElementById('stepsWeek').innerHTML = '';
-}
-
-function stepsGranted(res) {
-    // Shape: { permissions: [{ READ_STEPS: true }] }
-    return ((res && res.permissions) || []).some(p => p && p[STEPS_PERMISSION] === true);
-}
-
-async function refreshSteps() {
-    const Health = healthPlugin();
-    const card = document.getElementById('stepsCard');
-    if (!Health || !card) return;
-    card.hidden = false;
-
-    try {
-        const { available } = await Health.isHealthAvailable();
-        if (!available) {
-            return showStepsConnect('Steps need the Health Connect app, which is not on this phone yet.',
-                'Get Health Connect', () => Health.showHealthConnectInPlayStore());
-        }
-
-        const perm = await Health.checkHealthPermissions({ permissions: [STEPS_PERMISSION] });
-        if (!stepsGranted(perm)) {
-            return showStepsConnect('Allow Gym Tracker to read your daily steps from Health Connect.',
-                'Connect Health Connect', connectSteps);
-        }
-
-        const end = new Date();
-        const start = new Date(end);
-        start.setHours(0, 0, 0, 0);
-        start.setDate(start.getDate() - 6);
-
-        const { aggregatedData } = await Health.queryAggregated({
-            startDate: start.toISOString(),
-            endDate: end.toISOString(),
-            dataType: 'steps',
-            bucket: 'day'
-        });
-
-        // Buckets come back keyed by local start time ("2026-12-14T00:00").
-        const byDay = {};
-        (aggregatedData || []).forEach(s => { byDay[String(s.startDate).slice(0, 10)] = Math.round(s.value || 0); });
-
-        const days = Array.from({ length: 7 }, (_, i) => {
-            const d = new Date(start);
-            d.setDate(start.getDate() + i);
-            const key = toDateKey(d);
-            return { key, label: d.toLocaleDateString(undefined, { weekday: 'narrow' }), steps: byDay[key] || 0 };
-        });
-        const today = days[days.length - 1];
-        const max = Math.max(1, ...days.map(d => d.steps));
-
-        document.getElementById('stepsConnect').hidden = true;
-        document.getElementById('stepsRefreshBtn').hidden = false;
-        setText('stepsToday', today.steps.toLocaleString());
-        document.getElementById('stepsWeek').innerHTML = days.map((d, i) => `
-            <div class="steps-bar${i === days.length - 1 ? ' is-today' : ''}"
-                 title="${formatDate(d.key)}: ${d.steps.toLocaleString()} steps">
-                <span class="fill" style="height:${Math.round((d.steps / max) * 64)}px"></span>
-                <small>${d.label}</small>
-            </div>`).join('');
-    } catch (err) {
-        console.warn('[steps]', err);
-        showStepsConnect('Could not read steps right now.', 'Try again', refreshSteps);
-    }
-}
-
-async function connectSteps() {
-    const Health = healthPlugin();
-    if (!Health) return;
-    try {
-        const res = await Health.requestHealthPermissions({ permissions: [STEPS_PERMISSION] });
-        if (stepsGranted(res)) return refreshSteps();
-        // Android stops showing the prompt after a couple of refusals; from then
-        // on access can only be granted inside the Health Connect app.
-        showStepsConnect('Steps access is off. Turn on "Steps" for Gym Tracker in Health Connect, then come back.',
-            'Open Health Connect', () => Health.openHealthConnectSettings());
-    } catch (err) {
-        console.warn('[steps] permission request failed', err);
-        showStepsConnect('Could not ask for steps access.', 'Open Health Connect', () => Health.openHealthConnectSettings());
-    }
-}
-
-function wireSteps() {
-    if (!healthPlugin()) return;
-    const refresh = document.getElementById('stepsRefreshBtn');
-    if (refresh) refresh.addEventListener('click', refreshSteps);
-    refreshSteps();
 }
 
 function checkForAppUpdate() {
