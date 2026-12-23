@@ -49,6 +49,7 @@
                 "$i": {
                   "reps": { ".validate": "newData.isNumber()" },
                   "drop": { ".validate": "newData.isNumber() && newData.val() > 0" },
+                  "weight": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000" },
                   "$other": { ".validate": false }
                 }
               },

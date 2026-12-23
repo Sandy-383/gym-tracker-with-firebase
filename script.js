@@ -1087,6 +1087,30 @@ function setTotal(s) {
     return ((s && s.reps) || 0) + ((s && s.drop) || 0);
 }
 
+// ----------------- Weight per set -----------------
+// Each set can carry its own kg. Typed as text so "42,5" works on keyboards
+// with a decimal comma. Returns { ok, value } where value is null when blank.
+const MAX_SET_WEIGHT = 1000;
+function parseWeightInput(text) {
+    const t = String(text == null ? '' : text).trim().replace(',', '.');
+    if (!t) return { ok: true, value: null };
+    if (!/^\d+(\.\d+)?$/.test(t)) return { ok: false, value: null };
+    const v = parseFloat(t);
+    if (!(v > 0) || v > MAX_SET_WEIGHT) return { ok: false, value: null };
+    return { ok: true, value: Math.round(v * 100) / 100 };
+}
+
+// "12×80" / "6+2×85" / "10" (no weight on that set)
+function formatSetWithWeight(s) {
+    return formatSet(s) + (s && typeof s.weight === 'number' ? '×' + s.weight : '');
+}
+
+// The heaviest set, which is what the single "weight" of a session means in
+// charts, history and older app versions.
+function topSetWeight(sets) {
+    return (Array.isArray(sets) ? sets : []).reduce((m, s) => (s && typeof s.weight === 'number' && s.weight > m ? s.weight : m), 0) || null;
+}
+
 function dropRepsOf(log) {
     return (Array.isArray(log.sets) ? log.sets : []).reduce((n, s) => n + ((s && s.drop) || 0), 0);
 }
@@ -1734,6 +1758,8 @@ function sanitizeLog(log) {
             const out = { reps: parseInt(s && s.reps) || 0 };
             const drop = parseInt(s && s.drop) || 0;
             if (drop > 0) out.drop = drop;   // only written when used: older rules reject the key
+            const w = parseFloat(s && s.weight);
+            if (w > 0 && w <= MAX_SET_WEIGHT) out.weight = Math.round(w * 100) / 100;
             return out;
         })
         .filter(s => s.reps > 0);
@@ -1748,8 +1774,10 @@ function sanitizeLog(log) {
     const day = parseInt(log.day);
     if (!isNaN(day)) clean.day = day;
     if (log.sessionName) clean.sessionName = String(log.sessionName);
-    const weight = parseFloat(log.weight);
-    if (!isNaN(weight)) clean.weight = weight;
+    // Per-set weights win; a log without them keeps its single session weight.
+    const top = topSetWeight(sets);
+    const weight = top != null ? top : parseFloat(log.weight);
+    if (!isNaN(weight) && weight != null) clean.weight = weight;
     return clean;
 }
 
@@ -2171,13 +2199,12 @@ function loadLogIntoForm(date, exerciseName, sessionNumber) {
     );
 
     if (existing) {
-        renderSetsForLog(existing.sets || []);
-        document.getElementById('overallWeight').value = (typeof existing.weight === 'number') ? existing.weight : '';
+        // Older logs have one weight for the whole session: show it on every set.
+        renderSetsForLog(existing.sets || [], typeof existing.weight === 'number' ? existing.weight : null);
         document.getElementById('sessionName').value = existing.sessionName || '';
         setText('logMessage', `Showing your saved session for ${formatDate(date)}.`);
     } else {
         renderSetsForLog([]); // one empty row
-        document.getElementById('overallWeight').value = '';
         document.getElementById('sessionName').value = '';
         setText('logMessage', `Nothing logged for ${formatDate(date)} yet.`);
     }
@@ -2301,16 +2328,25 @@ function logExercise() {
     // Collect sets
     const sets = [];
     let invalidSet = 0;
+    let invalidWeight = 0;
     document.querySelectorAll('#setsLogContainer .set-row').forEach((row, i) => {
         const repsInput = row.querySelector('.set-reps');
-        if (!repsInput.value.trim()) return;
+        const weightInput = row.querySelector('.set-weight');
+        if (!repsInput.value.trim()) return;   // a blank row is ignored, weight and all
         const parsed = parseSetInput(repsInput.value);
-        if (parsed) sets.push(parsed);
-        else if (!invalidSet) invalidSet = i + 1;
+        if (!parsed) { if (!invalidSet) invalidSet = i + 1; return; }
+        const w = parseWeightInput(weightInput ? weightInput.value : '');
+        if (!w.ok) { if (!invalidWeight) invalidWeight = i + 1; return; }
+        if (w.value != null) parsed.weight = w.value;
+        sets.push(parsed);
     });
 
     if (invalidSet) {
         uiAlert(`Check set ${invalidSet}`, 'Enter reps as a number like 10, or a drop set like 6+2.');
+        return;
+    }
+    if (invalidWeight) {
+        uiAlert(`Check set ${invalidWeight}`, `Enter the weight in kg, like 40 or 42.5 (up to ${MAX_SET_WEIGHT}).`);
         return;
     }
 
@@ -2319,7 +2355,6 @@ function logExercise() {
         return;
     }
 
-    const weight = parseFloat(document.getElementById('overallWeight').value);
     const sessionNameValue = document.getElementById('sessionName').value.trim();
 
     // Read the date and session number from the visible inputs, not from the
@@ -2335,8 +2370,7 @@ function logExercise() {
         day: sessionDay,
         sessionNumber: curSessionNumber,
         sessionName: sessionNameValue || null,
-        sets: sets,
-        weight: isNaN(weight) ? null : weight
+        sets: sets
     });
 
     // Reuse the existing key for this exercise/date/session so re-logging updates
@@ -2384,7 +2418,15 @@ function logExercise() {
 // ----------------- Sets UI Helpers -----------------
 function setupSetsLogUI() {
     const addBtn = document.getElementById('addSetLogBtn');
-    if (addBtn) addBtn.addEventListener('click', (e) => { e.preventDefault(); addSetLogRow(); });
+    // A new set starts at the previous set's weight: most sets repeat it.
+    if (addBtn) addBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const weights = document.querySelectorAll('#setsLogContainer .set-row .set-weight');
+        const last = weights.length ? weights[weights.length - 1].value : '';
+        addSetLogRow('', last);
+        const rows = document.querySelectorAll('#setsLogContainer .set-row .set-reps');
+        if (rows.length) rows[rows.length - 1].focus();
+    });
 
     const saveBtn = document.getElementById('saveLogBtn');
     if (saveBtn) saveBtn.addEventListener('click', (e) => { e.preventDefault(); logExercise(); });
@@ -2396,7 +2438,7 @@ function setupSetsLogUI() {
     renderSetsForLog([]);
 }
 
-function addSetLogRow(reps) {
+function addSetLogRow(reps, weight) {
     const container = document.getElementById('setsLogContainer');
     const idx = container.querySelectorAll('.set-row').length + 1;
     const row = document.createElement('div');
@@ -2412,11 +2454,27 @@ function addSetLogRow(reps) {
     repsInput.type = 'text';
     repsInput.inputMode = 'tel';
     repsInput.autocomplete = 'off';
-    repsInput.placeholder = 'Reps, or 6+2 for a drop set';
+    repsInput.placeholder = 'Reps or 6+2';
     repsInput.className = 'set-reps';
+    repsInput.setAttribute('aria-label', `Set ${idx} reps`);
     repsInput.value = reps || '';
     repsInput.addEventListener('input', updateTotalFromUI);
     repsInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            logExercise();
+        }
+    });
+
+    const weightInput = document.createElement('input');
+    weightInput.type = 'text';
+    weightInput.inputMode = 'decimal';
+    weightInput.autocomplete = 'off';
+    weightInput.placeholder = 'kg';
+    weightInput.className = 'set-weight';
+    weightInput.setAttribute('aria-label', `Set ${idx} weight in kg`);
+    weightInput.value = weight == null ? '' : String(weight);
+    weightInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             logExercise();
@@ -2439,6 +2497,7 @@ function addSetLogRow(reps) {
 
     row.appendChild(label);
     row.appendChild(repsInput);
+    row.appendChild(weightInput);
     row.appendChild(removeBtn);
 
     container.appendChild(row);
@@ -2446,14 +2505,15 @@ function addSetLogRow(reps) {
     updateTotalFromUI();
 }
 
-function renderSetsForLog(setsArray) {
+// fallbackWeight: an older log's single session weight, for sets without their own.
+function renderSetsForLog(setsArray, fallbackWeight) {
     const container = document.getElementById('setsLogContainer');
     container.innerHTML = '';
     if (!setsArray || setsArray.length === 0) {
         addSetLogRow();
         return;
     }
-    setsArray.forEach(s => addSetLogRow(formatSet(s)));
+    setsArray.forEach(s => addSetLogRow(formatSet(s), s && typeof s.weight === 'number' ? s.weight : fallbackWeight));
     updateSetRowControls();
 }
 
@@ -2468,6 +2528,10 @@ function updateSetRowControls() {
     rows.forEach((row, i) => {
         const label = row.querySelector('.set-label');
         if (label) label.textContent = `Set ${i + 1}`;
+        const reps = row.querySelector('.set-reps');
+        if (reps) reps.setAttribute('aria-label', `Set ${i + 1} reps`);
+        const kg = row.querySelector('.set-weight');
+        if (kg) kg.setAttribute('aria-label', `Set ${i + 1} weight in kg`);
 
         const removeBtn = row.querySelector('.set-remove');
         if (removeBtn) {
@@ -2887,7 +2951,7 @@ function renderHistoryTable() {
     }
 
     body.innerHTML = rows.map(log => {
-        const sets = (Array.isArray(log.sets) ? log.sets : []).map(formatSet).join(' / ') || '—';
+        const sets = (Array.isArray(log.sets) ? log.sets : []).map(formatSetWithWeight).join(' / ') || '—';
         const weight = typeof log.weight === 'number' ? `${log.weight} kg` : '—';
         // The id rides in a data attribute rather than the handler string so a
         // key can never break the markup, same reason the exercise cards do it.

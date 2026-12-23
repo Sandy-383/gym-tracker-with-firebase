@@ -1053,6 +1053,18 @@ select {
     font-variant-numeric: tabular-nums;
 }
 .set-row .set-reps { flex: 1; min-width: 0; }
+.set-row .set-weight { flex: none; width: 84px; min-width: 0; text-align: center; }
+/* Column headings line up with the inputs below them. */
+.set-row.set-head {
+    margin: 16px 0 6px;
+    font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--ink-muted);
+}
+.set-head .set-label { font-size: 11px; }
+.set-head .set-col-reps { flex: 1; padding-left: 4px; }
+.set-head .set-col-kg { flex: none; width: 84px; text-align: center; }
+.set-head .set-col-action { flex: none; width: 32px; }
+@media (pointer: coarse) { .set-head .set-col-action { width: 42px; } }
 
 .sets-toolbar {
     display: flex;
