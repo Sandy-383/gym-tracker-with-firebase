@@ -32,4 +32,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Rest timer: a short buzz when the countdown ends. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>
