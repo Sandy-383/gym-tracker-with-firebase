@@ -84,7 +84,7 @@ const BOOT_TIMEOUT_MS = 9000;
 // sideloaded Android APK has no store, so it checks a small Firebase node instead.
 // `window.androidBridge` is injected directly by Capacitor's native Android code
 // (unconditionally, with no plugin needed), so it's a reliable native-vs-web check.
-const APP_VERSION_CODE = 5; // Keep in sync with android/app/build.gradle's versionCode.
+const APP_VERSION_CODE = 6; // Keep in sync with android/app/build.gradle's versionCode.
 const UPDATE_DISMISSED_KEY = 'gymTrackerUpdateDismissed';
 let pendingUpdate = null; // { apkUrl, versionCode }
 
